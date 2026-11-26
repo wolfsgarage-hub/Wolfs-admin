@@ -169,3 +169,167 @@ test('locking during photo review closes the dialog and discards its unsubmitted
   assert.equal(q.post.caption_final, 'Machine original.');
   assert.equal(q.calls.some(c => /caption_v2|decide|publish/.test(c.name)), false);
 });
+
+async function queueRemoval(mode='success', kind='car', revision=0) {
+  const q=await queue(), {ctx, document}=q;
+  ctx.crypto=require('node:crypto').webcrypto;
+  ctx.HTMLDialogElement=ctx.HTMLElement;
+  ctx.HTMLElement.prototype.showModal=function(){this.open=true;};
+  ctx.HTMLElement.prototype.close=function(){this.open=false;this.dispatchEvent(new ctx.Event('close'));};
+  const shared='data/demo/car/slide-1.jpg';
+  Object.assign(q.post,{kind,attachment_edit_revision:revision,media:[{path:shared,id:'first'},{path:shared,id:'second'}],story_media:{path:shared,id:'story'}});
+  const cloud=structuredClone(q.post), removes=[], reads=[], mutations=[];
+  const originalFetch=ctx.fetch;
+  ctx.fetch=async (url,options)=>{
+    const name=url.split('/').pop(), body=JSON.parse(options.body);
+    const result=data=>({ok:true,status:200,json:async()=>structuredClone(data)});
+    if(name==='social_line') return result({ok:true,line:[cloud],settings:{live_publishing:'off'},slot_plan:[]});
+    if(name==='social_post_get'){reads.push(body.p_id);return result(cloud);}
+    if(name==='social_post_remove_media'){
+      removes.push(body);
+      assert.deepEqual(body.p_expected,{media:cloud.media,story_media:cloud.story_media,attachment_edit_revision:cloud.attachment_edit_revision || 0});
+      if(mode==='unconfirmed') throw new Error('Fixture connection lost before commit');
+      if(mode==='conflict') {
+        cloud.media=[{path:'data/demo/car/slide-3.jpg',id:'new review'}];
+        cloud.attachment_edit_revision=1;
+        return {ok:false,status:400,json:async()=>({code:'P0001',message:'post_changed'})};
+      }
+      if(body.p_kind==='story') cloud.story_media=null;
+      else cloud.media.splice(body.p_index,1);
+      cloud.attachment_edit_revision=(cloud.attachment_edit_revision||0)+1;
+      if(mode==='lostReceipt') throw new Error('Fixture response lost after commit');
+      return result({...cloud,ok:true,request_id:body.p_request_id,replayed:false});
+    }
+    if(!['social_handles','social_runs','social_caption_context','anthropic-proxy'].includes(name))mutations.push(name);
+    return originalFetch(url, options);
+  };
+  ctx.__test.openMediaReview('fixture',1);
+  const el=id=>document.getElementById('mr-'+id);
+  await turn();
+  const act=async id=>{el(id).click();await turn();};
+  ctx.innerHeight=700;
+  Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});
+  async function markVisible() {
+    const img=el('stage').querySelector('img');
+    Object.defineProperties(img,{complete:{value:true},naturalWidth:{value:200},naturalHeight:{value:200}});
+    img.getBoundingClientRect=()=>({height:200,top:50,bottom:250});
+    img.dispatchEvent(new ctx.Event('load'));
+    await turn();
+  }
+  return {q,el,act,markVisible,cloud,removes,reads,mutations,changeMode:value=>{mode=value;}};
+}
+
+test('confirmation targets one duplicate attachment and preserves the owner draft, suggestion and original voice',async()=>{
+  const x=await queueRemoval();
+  x.q.input('mr-caption','Typed by Wolf, still unsaved.');
+  x.q.input('mr-suggestion','Less polished. Shorter first line.');
+  await x.act('regenerate');
+  assert.equal(x.el('candidate').hidden,false);
+  await x.act('remove');
+  assert.match(x.el('remove-prompt').textContent,/photo 2 of 2/i);
+  await x.act('remove-cancel');
+  assert.equal(x.removes.length,0);
+  await x.act('remove');
+  await x.act('remove-confirm');
+  assert.equal(x.removes.length,1);
+  assert.deepEqual(x.cloud.media.map(m=>m.id),['first']);
+  assert.equal(x.cloud.story_media.id,'story');
+  assert.equal(x.cloud.caption_final,'Machine original.');
+  assert.equal(x.cloud.caption_author,'machine');
+  assert.equal(x.el('caption').value,'Typed by Wolf, still unsaved.');
+  assert.equal(x.el('suggestion').value,'Less polished. Shorter first line.');
+  assert.equal(x.el('candidate').hidden,true);
+  assert.equal(x.el('confirm').checked,false);
+  assert.equal(x.el('approve').disabled,true);
+  assert.deepEqual(x.mutations,[]);
+});
+
+test('an unverified removal never executes a second write until an explicit retry with the same request ID',async()=>{
+  const x=await queueRemoval('unconfirmed');
+  x.q.input('mr-caption','Save this typed caption later.');
+  await x.act('remove');await x.act('remove-confirm');
+  assert.equal(x.removes.length,1);
+  assert.equal(x.el('caption').value,'Save this typed caption later.');
+  assert.equal(x.el('approve').disabled,true);
+  assert.ok(x.el('remove-check'));
+  await x.act('remove-check');
+  assert.equal(x.removes.length,1);
+  assert.equal(x.cloud.media.length,2);
+  x.changeMode('success');
+  await x.act('remove-retry');
+  assert.equal(x.removes.length,2);
+  assert.equal(x.removes[0].p_request_id,x.removes[1].p_request_id);
+  assert.equal(x.cloud.media.length,1);
+  assert.deepEqual(x.mutations,[]);
+});
+
+test('a lost confirmation after a committed removal is reconciled without removing another photo',async()=>{
+  const x=await queueRemoval('lostReceipt');
+  await x.act('remove');await x.act('remove-confirm');
+  if(x.el('remove-check') && !x.el('remove-check').hidden && !x.el('remove-check').disabled) await x.act('remove-check');
+  assert.deepEqual(x.cloud.media.map(m=>m.id),['first']);
+  assert.equal(x.removes.length,1);
+  assert.ok(x.reads.length>=1);
+  assert.equal(x.el('approve').disabled,true);
+  assert.deepEqual(x.mutations,[]);
+});
+
+test('removing Story blocks a weekend_story even after all remaining feed images are reviewed',async()=>{
+  const x=await queueRemoval('success','weekend_story');
+  await x.act('next');
+  await x.act('remove');await x.act('remove-confirm');
+  assert.equal(x.removes[0].p_kind,'story');
+  assert.equal(x.cloud.story_media,null);
+  assert.equal(x.cloud.media.length,2);
+  await x.markVisible();await x.act('prev');await x.markVisible();
+  assert.match(x.el('media-status').textContent,/2 of 2 viewed/);
+  assert.equal(x.el('confirm').disabled,true);
+  assert.equal(x.el('approve').disabled,true);
+  assert.deepEqual(x.mutations,[]);
+});
+
+
+test('a stale removal shows the newer server attachments without dropping the replacement at the old slot',async()=>{
+  const x=await queueRemoval('conflict');
+  x.q.input('mr-caption','My draft, keep it here.');
+  await x.act('remove');await x.act('remove-confirm');
+  assert.equal(x.removes.length,1);
+  assert.deepEqual(x.cloud.media.map(m=>m.id),['new review']);
+  assert.match(x.el('remove-status').textContent,/post changed/i);
+  assert.equal(x.el('remove-retry').hidden,true);
+  assert.equal(x.el('caption').value,'My draft, keep it here.');
+  assert.equal(x.el('approve').disabled,true);
+  assert.deepEqual(x.mutations,[]);
+});
+
+
+test('approval includes the reviewed snapshot and leaves a concurrently edited post pending',async()=>{
+  const x=await queueRemoval('success','car',2);
+  await x.act('prev');await x.markVisible();
+  await x.act('next');await x.markVisible();
+  await x.act('next');await x.markVisible();
+  assert.equal(x.el('confirm').disabled,false);
+  x.el('confirm').checked=true;
+  x.el('confirm').dispatchEvent(new x.q.ctx.Event('change'));
+  assert.equal(x.el('approve').disabled,false);
+  const forward=x.q.ctx.fetch, decisions=[];
+  x.q.ctx.fetch=async (url,options)=>{
+    if(!url.endsWith('/social_post_approve_reviewed'))return forward(url,options);
+    const body=JSON.parse(options.body);
+    decisions.push(body);
+    assert.equal(body.p_id,'fixture');
+    assert.deepEqual(body.p_expected.media,x.cloud.media);
+    assert.equal(body.p_expected.caption_final,x.cloud.caption_final);
+    assert.equal(body.p_expected.kind,x.cloud.kind);
+    assert.equal(body.p_expected.attachment_edit_revision,2);
+    // The other reviewer commits after the preflight read and before this decision.
+    x.cloud.media.pop();x.cloud.attachment_edit_revision++;
+    return {ok:false,status:400,json:async()=>({code:'P0001',message:'post_changed'})};
+  };
+  await x.act('approve');
+  assert.equal(decisions.length,1);
+  assert.equal(x.cloud.status,'pending');
+  assert.deepEqual(x.mutations,[]);
+  assert.equal(x.el('confirm').checked,false);
+  assert.equal(x.el('approve').disabled,true);
+});

@@ -50,7 +50,7 @@ module.exports = async function testFeedback({page, context, base, calls, getPos
   const act = name => page.locator('[data-act="' + name + '"]');
   const field = id => page.locator('#' + id);
   const captionWrites = () => calls.filter(call => call.a === 'social_post_caption_v2');
-  const approvals = () => calls.filter(call => call.a === 'social_post_decide').length;
+  const approvals = () => calls.filter(call => ['social_post_decide','social_post_approve_reviewed'].includes(call.a)).length;
   const initialWriteCount = captionWrites().length;
   const initialApprovals = approvals();
   const original = getPost().caption_final;

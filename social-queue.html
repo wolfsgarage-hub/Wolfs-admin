@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="wg-version" content="1.6.0">
+<meta name="wg-version" content="1.7.0">
 <meta name="robots" content="noindex,nofollow">
-<title>WG Social Queue v1.6.0</title>
+<title>WG Social Queue v1.7.0</title>
 <script src="scripts/queue-launcher-pair.js?v=1.0.0"></script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;600&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -116,7 +116,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   'use strict';
   // Pure logic only. No document, no fetch, no localStorage in this block: it is extracted by
   // scripts/test-social-queue.mjs and run under node:test against a bare window object.
-  var SQ_VERSION = '1.6.0';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
+  var SQ_VERSION = '1.7.0';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
   var SQ = {};
   SQ.VERSION = SQ_VERSION;
   SQ.BUCKET_URL = 'https://pcqoivjzcokgdtlvoona.supabase.co/storage/v1/object/public/social-media/';
@@ -313,7 +313,10 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   // post it builds, so a slide-less post never had one and a restore would point the cloud at a
   // path that does not exist in the bucket.
   SQ.storyRestore = function (post, stash) {
-    if (stash && stash[post.id]) { return stash[post.id]; }
+    var entry=stash && stash[post.id], revision=post.attachment_edit_revision||0;
+    if(entry && entry.afterRevision===revision) return entry.asset;
+    if(revision>0) return null;
+    if(entry && entry.path) return entry;
     if (!(post.media || []).length) { return null; }
     return { path: 'posts/' + post.id + '/story.jpg', w: 1080, h: 1920 };
   };
@@ -384,11 +387,11 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   window.SQ = SQ;
 })(window);
 </script>
-<script src="scripts/instagram-workflow-v39.js?v=39.2.1"></script>
+<script src="scripts/instagram-workflow-v39.js?v=39.2.2"></script>
 <script src="scripts/caption-feedback-v1.js?v=1.2.0"></script>
 <style>#sq-coverage{margin:16px 0;padding:14px;border:1px solid var(--line,#444)}#sq-coverage summary{cursor:pointer;font-weight:700}#sq-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:12px}#sq-days a{display:block;padding:10px;border:1px solid #444;color:#F5F1E8;text-decoration:none;background:#151515}#sq-days b,#sq-days span{display:block}#sq-days span{font-size:11px;margin-top:7px;color:#C8922A}#sq-days .empty-day{opacity:.65}#sq-coverage p{font-size:12px;line-height:1.5}</style>
-<link rel="stylesheet" href="scripts/social-media-review-v1.css?v=1.5.0-review">
-<script src="scripts/social-media-review-v1.js?v=1.5.0-review"></script>
+<link rel="stylesheet" href="scripts/social-media-review-v1.css?v=1.7.0">
+<script src="scripts/social-media-review-v1.js?v=1.7.0"></script>
 </head>
 <body>
 <header>
@@ -441,7 +444,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   </div>
 </main>
 <div class="pin"></div>
-<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.6.0</footer>
+<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.7.0</footer>
 <div id="msg"></div>
 <script id="sq-app">
 (function () {
@@ -705,7 +708,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   }
   function toast(t) { if (!DEMO && (!owner || !owner.ready)) return; var m = $('msg'); m.textContent = t; m.style.display = 'block'; setTimeout(function () { m.style.display = 'none'; }, 2600); }
 
-  var WRITE_RPCS = { social_caption_feedback: 1, social_post_caption_v2: 1, social_post_decide: 1, social_post_caption: 1, social_post_reorder: 1, social_post_pin: 1,
+  var WRITE_RPCS = { social_post_approve_reviewed: 1, social_post_remove_media: 1, social_post_media_reviewed: 1, social_caption_feedback: 1, social_post_caption_v2: 1, social_post_decide: 1, social_post_caption: 1, social_post_reorder: 1, social_post_pin: 1,
                      social_post_media: 1, social_post_upsert: 1, social_handle_upsert: 1, social_handle_delete: 1,
                      social_comment_set: 1, social_setting_set: 1 };
   function demoRpc(name, args) {
@@ -717,11 +720,11 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if (name === 'social_comments') { return Promise.resolve(d.comments || []); }
     return Promise.resolve({ ok: false, error: 'demo has no ' + name });
   }
-  function rpc(name, args) {
+  function rpc(name, args, signal) {
     if (DEMO) return demoRpc(name, args || {});
     if (!owner || !owner.ready) return Promise.reject(Error('Sign in to the queue first.'));
     if (paired() && name === 'social_setting_set') return Promise.reject(Error('Publishing settings require the full owner sign-in.'));
-    return requestRpc(name, args, owner);
+    return requestRpc(name, args, owner, signal);
   }
   async function requestRpc(name, args, session, signal) {
     currentSession(session);
@@ -972,11 +975,74 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       fresh=await rpc('social_post_get',{p_id:p.id});
       if(!fresh || window.SQMediaReview.signature(fresh)!==window.SQMediaReview.signature(expected))throw Error('Post changed before approval. Close and review again.');
     }
-    var result=await rpc('social_post_decide',{p_id:p.id,p_action:'approve',p_reason:'owner reviewed actual media and caption in queue v1.4'});
+    var reviewed=window.SQMediaReview.snapshot(fresh);
+    var result=await rpc('social_post_approve_reviewed',{p_id:p.id,p_expected:reviewed,p_reason:'Owner reviewed the current photos and caption in Social Queue.'});
     if(result && result.ok===false)throw Error('Approval was rejected.');
     var verified=await rpc('social_post_get',{p_id:p.id});
     if(!verified || verified.status!=='approved' || window.SQMediaReview.signature(verified)!==window.SQMediaReview.signature(Object.assign({},fresh,{status:'approved'})))throw Error('Approval result is not verified. Close and refresh before trying again.');
     await loadLine();return verified;
+  }
+  var mediaReadRevision = 0;
+  async function mediaRpc(name, args, session) {
+    currentSession(session);
+    var abort = new AbortController(), deadline = setTimeout(function(){ abort.abort(); }, 15000);
+    try { return await rpc(name, args, abort.signal); }
+    finally { clearTimeout(deadline); }
+  }
+  function absorbReviewedPost(fresh) {
+    var i = state.line.findIndex(function(row){return row.id===fresh.id;});
+    mediaReadRevision++;
+    if(i<0) return;
+    state.line[i]=fresh;
+    var edits=feedbackDraft(fresh.id);
+    edits.candidate=null;
+    edits.message='';
+    delete state.storyStash[fresh.id];
+    renderHeader();renderLine();
+    if(state.selectedId===fresh.id)renderDetail();
+  }
+  async function reviewRemove(op, checkOnly, session) {
+    var p=op.post, same=window.SQMediaReview.matchesAttachments;
+    if(DEMO || (!checkOnly && p.status!=='pending'))throw Error('This attachment is available for review only.');
+    var before={media:p.media||[],story_media:p.story_media||null,attachment_edit_revision:p.attachment_edit_revision||0};
+    var problem='';
+    if(!checkOnly){
+      try{
+        var r=await mediaRpc('social_post_remove_media',{p_id:p.id,p_kind:op.kind,p_index:op.slot,
+          p_expected:before,p_request_id:op.requestId},session);
+        if(!r || !r.ok || r.id!==p.id || r.request_id!==op.requestId || typeof r.replayed!=='boolean') {
+          throw Error('The server did not confirm the removal receipt.');
+        }
+        op.confirmed=true;
+        op.removedRevision=r.removed_revision;
+      }catch(e){problem=e.message; }
+    }
+    var fresh;
+    try {fresh=await mediaRpc('social_post_get',{p_id:p.id},session);}
+    catch(e){throw Error('The current attachments could not be verified. Check removal before choosing another action.');}
+    if(!fresh || fresh.id!==p.id || !Array.isArray(fresh.media) || !Object.prototype.hasOwnProperty.call(fresh,'story_media')) {
+      throw Error('The current attachments could not be verified. Check removal before choosing another action.');
+    }
+    var after=same(fresh,op.after), unchanged=same(fresh,before) && (fresh.attachment_edit_revision||0)===before.attachment_edit_revision;
+    var message;
+    if(after && !(op.confirmed && fresh.attachment_edit_revision>op.removedRevision)) {
+      message=op.confirmed?'Removed from this post. The original file is still in your media.':'The current attachments match the requested removal. The original file is still in your media.';
+    } else if(op.confirmed || !unchanged || fresh.status!=='pending' || /post_changed|pending_only|bad_media_selection|snapshot_required|request_conflict/.test(problem)) {
+      message=op.confirmed?'Removal recorded. The post changed again; review its current attachments.':'The post changed. Review its current attachments before choosing another removal.';
+    } else {
+      return {uncertain:true,message:'The current post still shows the original attachments. Check again or retry this same removal.'};
+    }
+    currentSession(session);
+    absorbReviewedPost(fresh);
+    return {post:fresh,message:message};
+  }
+  async function editMedia(post,args) {
+    if(post.status!=='pending') {
+      if(post.attachment_edit_revision>0) throw Error('Return this post to pending before editing its reviewed media.');
+      return rpc('social_post_media',args);
+    }
+    return rpc('social_post_media_reviewed',Object.assign({p_expected_media:post.media||[],p_expected_story:post.story_media||null,
+      p_expected_revision:post.attachment_edit_revision||0,p_clear_story:false},args));
   }
   if (pair) pair.mintCaptionSession = function() {
     return paired() ? rpc('wg_studio_caption_session', {}) : null;
@@ -991,6 +1057,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     var caption=state.selectedId===id && state.captionText!=null?state.captionText:saved;
     var hashes=state.selectedId===id && state.hashText!=null?state.hashText:(p.hashtags||[]).join(' ');
     try{window.SQMediaReview.open({post:p,start:start,caption:caption,hashtags:hashes.split(/\s+/).filter(Boolean),savedCaption:saved,savedHashtags:p.hashtags||[],mediaUrl:SQ.mediaUrl,save:reviewSave,approve:reviewApprove,
+      removeMedia:DEMO?null:function(op,checkOnly){return reviewRemove(op,checkOnly,reviewSession);},
       suggestion:feedbackDraft(p.id).note,scope:feedbackDraft(p.id).scope,
       regenerate: CF && !DEMO ? async function(post, draft, suggestion) {
         await reviewCurrent(post);
@@ -1149,7 +1216,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     return '<div class="field"><label>Tags (only handles on your list)</label><div id="tagList">' + (chips || '<span class="hint">no tags yet</span>') + '</div>' +
       (warns ? '<div style="margin-top:6px">' + warns + '</div>' : '') +
       '<div class="btns">' + sel + '<button class="act" data-act="tag-user" type="button">TAG IN PHOTO</button><button class="act" data-act="tag-collab" type="button">COLLAB</button></div></div>' +
-      '<div class="field"><label>Story</label><div class="btns" style="margin-top:0"><button class="act ' + (p.story_media ? 'copper' : '') + '" data-act="story-toggle" type="button">' + esc(story) + '</button></div>' +
+      '<div class="field"><label>Story</label><div class="btns" style="margin-top:0"><button class="act ' + (p.story_media ? 'copper' : '') + '" data-act="story-toggle" type="button"'+(!p.story_media&&!SQ.storyRestore(p,state.storyStash)?' disabled':'')+'>' + esc(story) + '</button></div>' +
       (p.story_media ? '<div class="hint">' + esc(p.story_media.path) + '</div>' : '') + '</div>' +
       (paired() ? '' : '<div class="field"><label>Epic edit</label><div class="hint">EPIC on a slide asks the cloud for the full retouch (OpenAI, style brief from your examples). DROP IN replaces a slide with a file from this laptop. Either way the slide gets the epic badge.</div><pre id="epicOut" style="display:none"></pre></div>') +
       '<details><summary>Manual packet - put it up by hand</summary>' +
@@ -1198,7 +1265,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       if (owner !== uploadSession) return;
       var b64 = String(reader.result).split(',')[1] || '';
       var ext = /png$/i.test(file.type) ? 'png' : 'jpg';
-      var path = 'posts/' + p.id + '/slide-' + (slide + 1) + '-manual.' + ext;
+      var path = 'posts/' + p.id + '/slide-' + (slide + 1) + '-manual-' + window.crypto.randomUUID() + '.' + ext;
       toast('Uploading slide ' + (slide + 1) + '...');
       fnCall('upload', { path: path, base64: b64, content_type: file.type || 'image/jpeg' }).then(function (r) {
         if (!r.data || r.data.demo) { return; }
@@ -1206,7 +1273,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
         var newPath = r.data.path || SQ.pathFromUrl(r.data.url || path);
         var media = SQ.mediaWithSlide(p.media || [], slide, newPath);
         // p_story null = "leave" (contract, amended 2026-09-22); the drop-in never touches the Story.
-        return rpc('social_post_media', { p_id: p.id, p_media: media, p_story: null }).then(function () { toast('Slide ' + (slide + 1) + ' replaced'); return loadLine(); });
+        return editMedia(p, { p_id: p.id, p_media: media, p_story: null }).then(function () { toast('Slide ' + (slide + 1) + ' replaced'); return loadLine(); });
       }).catch(function (e) { toast('Drop-in failed: ' + e.message); });
     };
     reader.readAsDataURL(file);
@@ -1314,13 +1381,17 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       // Contract (amended 2026-09-22): a JSON null p_story means "leave", so turning the Story
       // off sends p_clear_story: true. Media is left alone either way (p_media null = leave).
       var story, args;
-      if (p.story_media) { state.storyStash[p.id] = p.story_media; story = null; args = { p_id: p.id, p_media: null, p_story: null, p_clear_story: true }; }
+      if (p.story_media) { story = null; args = { p_id: p.id, p_media: null, p_story: null, p_clear_story: true }; }
       else {
         story = SQ.storyRestore(p, state.storyStash);
         if (!story) { toast('No Story rendered for this post (no slides). Drop in a slide first.'); return; }
         args = { p_id: p.id, p_media: null, p_story: story, p_clear_story: false };
       }
-      rpc('social_post_media', args).then(function () { toast(story ? 'Story on' : 'Story off'); return loadLine(); }).catch(function (e) { toast('Story failed: ' + e.message); });
+      editMedia(p,args).then(function(updated) {
+        if(!story && p.story_media) state.storyStash[p.id]={asset:p.story_media,afterRevision:updated.attachment_edit_revision||0};
+        else delete state.storyStash[p.id];
+        toast(story ? 'Story on' : 'Story off'); return loadLine();
+      }).catch(function (e) { toast('Story failed: ' + e.message); });
     } else if (act === 'epic') {
       var slide = parseInt(b.getAttribute('data-slide'), 10); b.disabled = true;
       fnCall('epic_request', { post_id: p.id, slide: slide }).then(function (r) {
@@ -1450,10 +1521,11 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   function selected() { return state.line.filter(function (p) { return p.id === state.selectedId; })[0] || null; }
 
   function loadLine(opts) {
-    var poll = !!(opts && opts.poll), session = owner;
+    var poll = !!(opts && opts.poll), session = owner, startingMediaRevision = mediaReadRevision;
     var lineRequest = opts && opts.initial ? Promise.resolve(opts.initial) : rpc('social_line', {});
     return lineRequest.then(function (d) {
       currentSession(session);
+      if (startingMediaRevision !== mediaReadRevision) return;
       var o = SQ.orderLine(d.line || [], SQ.pacificToday());
       state.line = o.line; state.stale_pins = o.stale_pins;
       state.counts = d.counts || {}; state.slot_plan = d.slot_plan || []; state.settings = d.settings || {};
