@@ -131,7 +131,17 @@ function onHostedStudio() {
 }
 
 // Obtain one caption-only credential for this request. The queue key stays with its existing RPC.
+function checkedCaptionToken(session) {
+  if (!session || typeof session.token !== 'string' || !/^wgcap1\.[a-f0-9]{64}$/.test(session.token)
+      || !(Date.parse(session.expires_at) > Date.now())) {
+    throw Error('Studio did not return a valid caption session. Try connecting again.');
+  }
+  return session.token;
+}
 async function generationToken() {
+  const pairedSession = root.WGQueuePair && root.WGQueuePair.mintCaptionSession
+    && root.WGQueuePair.mintCaptionSession();
+  if (pairedSession) return checkedCaptionToken(await pairedSession);
   const read = key => {
     try { return (root.localStorage.getItem(key) || '').trim(); }
     catch { return ''; }
@@ -152,12 +162,7 @@ async function generationToken() {
       if (read('wgEvAdminKey') !== owner) {
         throw Error('Queue sign-in changed. Try again with the current connection.');
       }
-      const expires = Date.parse(session && session.expires_at);
-      if (!session || typeof session.token !== 'string' || !/^wgcap1\.[a-f0-9]{64}$/.test(session.token)
-          || !Number.isFinite(expires) || expires <= Date.now()) {
-        throw Error('Studio did not return a valid caption session. Try connecting again.');
-      }
-      return session.token;
+      return checkedCaptionToken(session);
     }
     if (!explicit) throw Error('Open Queue connection and sign in with your existing events admin key to generate captions.');
     if (/^sk-/i.test(explicit)) throw Error('Use a WG Studio credential, never a provider API key.');
@@ -178,5 +183,5 @@ async function ask(system,user){
  return (d.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
  }catch(e){if(e.name==='AbortError')throw Error('Caption generation timed out. No automatic retry was sent.');throw e;}finally{clearTimeout(timer);}
 }
-return {version:'1.1.0',generationToken,POLICY,snapshot,author,context,load,dataText,receipt,valid,saveNote,generate,ask};
+return {version:'1.2.0',generationToken,POLICY,snapshot,author,context,load,dataText,receipt,valid,saveNote,generate,ask};
 });

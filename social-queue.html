@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="wg-version" content="1.5.1">
+<meta name="wg-version" content="1.6.0">
 <meta name="robots" content="noindex,nofollow">
-<title>WG Social Queue v1.5.1</title>
+<title>WG Social Queue v1.6.0</title>
+<script src="scripts/queue-launcher-pair.js?v=1.0.0"></script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;600&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0A0A0A;--red:#CC0000;--bone:#F5F1E8;--bone-dim:#b8b3a6;--copper:#C8922A;--panel:#141414;--panel-2:#1c1c1c;--border:rgba(245,241,232,.12)}
@@ -18,8 +19,12 @@ header img{height:40px}
 h1{font-family:'Bebas Neue',sans-serif;font-size:1.7rem;letter-spacing:.08em}
 h1 span{color:var(--red)}
 [hidden]{display:none!important}
-#queueSignIn{max-width:29rem;margin:24px 0;padding:18px;border:1px solid var(--border)}
-#queueSignIn h2{font-family:'Bebas Neue',sans-serif;letter-spacing:.06em}
+#queueSignIn,#queuePairPanel{max-width:29rem;margin:24px 0;padding:18px;border:1px solid var(--border)}
+#queuePairCode{display:block;font:2rem monospace;letter-spacing:.12em;color:var(--bone);margin:12px 0}
+#queueSessionLabel{margin-left:auto;padding:0 12px;color:var(--bone-dim);font-size:.8rem}
+#queueManualSignIn{margin-top:14px}
+#queueOpenLauncher{display:inline-block;color:var(--bone);background:var(--red);padding:9px 14px}
+#queueSignIn h2,#queuePairPanel h2{font-family:'Bebas Neue',sans-serif;letter-spacing:.06em}
 #queueSignIn label{display:block;margin-top:12px}
 #queueOwnerKey{width:100%;padding:10px;background:var(--bg);border:1px solid var(--border);color:var(--bone);font:inherit}
 #queueAuthStatus{margin:8px 0;color:var(--bone-dim)}
@@ -111,7 +116,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   'use strict';
   // Pure logic only. No document, no fetch, no localStorage in this block: it is extracted by
   // scripts/test-social-queue.mjs and run under node:test against a bare window object.
-  var SQ_VERSION = '1.5.1';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
+  var SQ_VERSION = '1.6.0';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
   var SQ = {};
   SQ.VERSION = SQ_VERSION;
   SQ.BUCKET_URL = 'https://pcqoivjzcokgdtlvoona.supabase.co/storage/v1/object/public/social-media/';
@@ -380,7 +385,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
 })(window);
 </script>
 <script src="scripts/instagram-workflow-v39.js?v=39.2.1"></script>
-<script src="scripts/caption-feedback-v1.js?v=1.1.0"></script>
+<script src="scripts/caption-feedback-v1.js?v=1.2.0"></script>
 <style>#sq-coverage{margin:16px 0;padding:14px;border:1px solid var(--line,#444)}#sq-coverage summary{cursor:pointer;font-weight:700}#sq-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:12px}#sq-days a{display:block;padding:10px;border:1px solid #444;color:#F5F1E8;text-decoration:none;background:#151515}#sq-days b,#sq-days span{display:block}#sq-days span{font-size:11px;margin-top:7px;color:#C8922A}#sq-days .empty-day{opacity:.65}#sq-coverage p{font-size:12px;line-height:1.5}</style>
 <link rel="stylesheet" href="scripts/social-media-review-v1.css?v=1.5.0-review">
 <script src="scripts/social-media-review-v1.js?v=1.5.0-review"></script>
@@ -388,18 +393,29 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
 <body>
 <header>
   <div class="brand"><img src="assets/wolf-logo.png" alt="Wolf's Garage"><h1>WG <span>SOCIAL</span> QUEUE</h1></div>
+  <span id="queueSessionLabel" hidden></span>
   <button class="act" id="lockBtn" type="button" hidden>LOCK</button>
 </header>
 <div class="pin"></div>
 <main>
   <form id="queueSignIn" aria-labelledby="queueSignInTitle" method="post">
-    <h2 id="queueSignInTitle">Owner sign-in</h2>
-    <p id="queueAuthStatus" role="status" aria-live="polite">Sign in to view your queue.</p>
+    <h2 id="queueSignInTitle">Open your Social Queue</h2>
+    <p id="queueAuthStatus" role="status" aria-live="polite">Open Wolf’s Garage on this PC and choose Social Queue.</p>
+    <a id="queueOpenLauncher" href="wolfsgarage-queue:open">Open with Wolf’s Garage on this PC</a>
+    <button class="act" id="queueRetry" type="button" hidden>Retry connection</button>
+    <button class="act" id="queueRevokeRetry" type="button" hidden>Retry device lock</button>
+    <details id="queueManualSignIn"><summary>Sign in with an events admin key</summary>
     <label for="queueOwnerKey">Events admin key</label>
     <input id="queueOwnerKey" type="password" autocomplete="current-password" aria-describedby="queueAuthStatus" required>
-    <div class="btns"><button class="act primary" id="queueUnlock" type="submit">Sign in</button>
-    <button class="act" id="queueRetry" type="button" hidden>Retry connection</button></div>
+    <div class="btns"><button class="act primary" id="queueUnlock" type="submit">Sign in</button></div>
+    </details>
   </form>
+  <section id="queuePairPanel" aria-labelledby="queuePairTitle" hidden>
+    <h2 id="queuePairTitle">Connect this browser</h2>
+    <p id="queuePairStatus" role="status" aria-live="polite"></p>
+    <output id="queuePairCode" aria-label="Comparison code" aria-live="polite"></output>
+    <button class="act" type="button" id="queuePairCancel">Cancel</button>
+  </section>
   <div id="queueContent" hidden>
   <div id="demoBar">DEMO DATA - nothing on this page is saved</div>
   <div class="strip" id="slots"></div>
@@ -425,7 +441,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   </div>
 </main>
 <div class="pin"></div>
-<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.5.1</footer>
+<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.6.0</footer>
 <div id="msg"></div>
 <script id="sq-app">
 (function () {
@@ -485,6 +501,91 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   var esc = SQ.esc;
 
   var OWNER_KEY = 'wgEvAdminKey';
+  var pair = window.WGQueuePair, launchAttempt = pair ? pair.consumeAttempt() : null;
+  var pairing = null, expiryTimer = null, pendingRevokes = new Set(), sendingRevokes = new Set(), retryRevokes = new Set();
+  function paired() { return !!(owner && owner.device); }
+  function sameDevice(device) {
+    var stored = pair && pair.read();
+    return !!(device && stored && device.token === stored.token);
+  }
+  function retireDevice(device) {
+    if (sameDevice(device)) clearStored(pair.storageKey);
+  }
+  function scheduleExpiry(session) {
+    if (!session.device || owner !== session) return;
+    var remaining = Date.parse(session.device.expires_at) - Date.now();
+    if (remaining <= 0) {
+      retireDevice(session.device);
+      endSession('Device sign-in expired. Open Social Queue from Wolf’s Garage on this PC.');
+      return;
+    }
+    expiryTimer = setTimeout(function(){ scheduleExpiry(session); }, Math.min(remaining, 86400000));
+  }
+  function stopPairing() {
+    if (pairing) pairing.abort();
+    pairing = null;
+    $('queuePairCode').textContent = '';
+    $('queuePairPanel').hidden = true;
+  }
+  async function pairCall(name, args, signal) {
+    var control = new AbortController();
+    function abort() { control.abort(); }
+    if (signal && signal.aborted) abort();
+    if (signal) signal.addEventListener('abort', abort, {once:true});
+    var timer = setTimeout(abort, 15000);
+    try {
+      var response = await fetch(SB + name, {method:'POST',cache:'no-store',referrerPolicy:'no-referrer',
+        signal:control.signal,headers:{'content-type':'application/json',apikey:ANON,authorization:'Bearer '+ANON},body:JSON.stringify(args)});
+      if (!response.ok) throw Error('Device connection could not be confirmed.');
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', abort);
+    }
+  }
+  async function beginPairing() {
+    var id = launchAttempt;
+    launchAttempt = null;
+    if (!id || !pair) {
+      showSignIn('Open Wolf’s Garage on this PC and choose Social Queue to start a fresh connection.', false, false);
+      return;
+    }
+    stopPairing();
+    var control = new AbortController();
+    pairing = control;
+    $('queueSignIn').hidden = true;
+    $('queuePairPanel').hidden = false;
+    $('queuePairStatus').textContent = 'Connecting to the desktop launcher…';
+    $('queuePairCancel').focus();
+    try {
+      var device = await pair.connect(id, pairCall, function(code) {
+        if (control !== pairing) return;
+        $('queuePairCode').textContent = code;
+        $('queuePairStatus').textContent = 'Compare this code with the Wolf’s Garage desktop window. Approve there only if the codes match.';
+      }, control.signal);
+      if (control !== pairing) {
+        queueDeviceLock(device);
+        flushDeviceLocks();
+        return;
+      }
+      try { pair.save(device); }
+      catch (_) {
+        queueDeviceLock(device);
+        flushDeviceLocks();
+        throw Error('Storage unavailable.');
+      }
+      stopPairing();
+      await signIn(device.token, device);
+    } catch (_) {
+      if (control !== pairing) return;
+      stopPairing();
+      showSignIn('Device connection did not finish. Open Wolf’s Garage on this PC and choose Social Queue again.', false, false);
+    }
+  }
+  $('queuePairCancel').addEventListener('click', function() {
+    stopPairing();
+    showSignIn('Device connection cancelled. Open Social Queue from Wolf’s Garage to start again.', false, false);
+  });
   function readOwnerKey() {
     try { return (localStorage.getItem(OWNER_KEY) || '').trim(); } catch (_) { return ''; }
   }
@@ -493,6 +594,10 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   }
   function currentSession(session) {
     if (!DEMO && (!session || session !== owner)) throw Error('The queue sign-in changed.');
+    if (session && session.device && !pair.valid(session.device)) {
+      scheduleExpiry(session);
+      throw Error('Device sign-in expired.');
+    }
   }
   function showSignIn(message, checking, retry) {
     $('queueSignIn').hidden = false;
@@ -503,9 +608,14 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     $('queueOwnerKey').disabled = checking;
     $('queueUnlock').disabled = checking;
     $('queueRetry').hidden = !retry;
-    if (!checking) $('queueOwnerKey').focus();
+    if (!checking) {
+      ($('queueManualSignIn').open ? $('queueOwnerKey') : $('queueOpenLauncher')).focus();
+    }
   }
   function endSession(message) {
+    stopPairing();
+    clearTimeout(expiryTimer);
+    $('queueSessionLabel').hidden = true;
     if (owner && owner.validation) owner.validation.abort();
     owner = null;
     Object.assign(state, emptyQueue(state.tab));
@@ -522,9 +632,16 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     $('queueOwnerKey').value = '';
     showSignIn(message, false, false);
   }
-  async function signIn(credential) {
+  async function signIn(credential, device) {
     if (!credential || (owner && owner.checking)) return;
-    var session = {key:credential, checking:true, ready:false, validation:new AbortController()};
+    stopPairing();
+    if (!device && /^wgq1\./.test(credential)) {
+      if (readOwnerKey() === credential) clearStored(OWNER_KEY);
+      endSession('Connect this browser from Wolf’s Garage on this PC.');
+      if (launchAttempt !== null) beginPairing();
+      return;
+    }
+    var session = {key:credential, device:device || null, checking:true, ready:false, validation:new AbortController()};
     var deadline = setTimeout(function() { session.validation.abort(); }, 15000);
     owner = session;
     showSignIn('Checking your queue sign-in…', true, false);
@@ -533,7 +650,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       clearTimeout(deadline);
       currentSession(session);
       if (!data || data.ok === false || !Array.isArray(data.line)) throw Error('Invalid queue response.');
-      if (readOwnerKey() !== credential) {
+      if (!device && readOwnerKey() !== credential) {
         try { localStorage.setItem(OWNER_KEY, credential); }
         catch (_) {
           endSession('Allow storage for this site, then sign in again.');
@@ -545,6 +662,16 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       $('queueSignIn').hidden = true;
       $('queueContent').hidden = false;
       $('lockBtn').hidden = false;
+      $('queueSessionLabel').textContent = device ? 'Desktop-connected browser' : 'Owner signed in';
+      $('queueSessionLabel').hidden = false;
+      if (device) scheduleExpiry(session);
+      if (launchAttempt) {
+        var existingAttempt = launchAttempt;
+        launchAttempt = null;
+        pairCall('wg_queue_pair_already_connected', {p_attempt_id:existingAttempt, p_key:credential}).catch(function() {
+          if (owner === session) $('queueSessionLabel').textContent += ' · desktop confirmation unavailable';
+        });
+      }
       await loadLine({initial:data});
       currentSession(session);
       if (firstOpen) { firstOpen = false; applyUrlState(); }
@@ -560,9 +687,10 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     var input = $('queueOwnerKey');
     var credential = input.value.trim();
     if (!credential) { input.focus(); return; }
+    launchAttempt = null;
     signIn(credential);
   });
-  $('queueRetry').addEventListener('click', function() { if (owner) signIn(owner.key); });
+  $('queueRetry').addEventListener('click', function() { if (owner) signIn(owner.key, owner.device); });
   // Proxy write token for edge-function actions (upload, epic_request, comment_reply).
   // Contract key is wgProxyToken; post-queue.html stored it as wg:proxytok, so read that as a
   // fallback and migrate it so John does not paste it twice on the same laptop.
@@ -592,6 +720,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   function rpc(name, args) {
     if (DEMO) return demoRpc(name, args || {});
     if (!owner || !owner.ready) return Promise.reject(Error('Sign in to the queue first.'));
+    if (paired() && name === 'social_setting_set') return Promise.reject(Error('Publishing settings require the full owner sign-in.'));
     return requestRpc(name, args, owner);
   }
   async function requestRpc(name, args, session, signal) {
@@ -605,8 +734,12 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       // Gateway errors (including invalid anon JWTs) must not discard a good owner key.
       var ownerCheck = error && (error.code === 'P0001' || (r.status === 400 && !error.code));
       if (ownerCheck && [400,401,403].includes(r.status) && /^(?:unauthorized|invalid admin[_ ]key|bad admin[_ ]key|admin_key)$/i.test(message.trim())) {
-        if (readOwnerKey() === session.key) clearStored(OWNER_KEY);
-        endSession('That events admin key was rejected. Enter your current key to sign in.');
+        if (session.device) retireDevice(session.device);
+        else if (readOwnerKey() === session.key) clearStored(OWNER_KEY);
+        $('queueManualSignIn').open = !session.device && launchAttempt === null;
+        endSession(session.device ? 'This device connection expired or was revoked. Open Social Queue from Wolf’s Garage on this PC.'
+          : 'That events admin key was rejected. Connect from Wolf’s Garage on this PC or enter your current key.');
+        if (launchAttempt !== null) beginPairing();
         throw Error('Queue sign-in required.');
       }
       var detail = redact(message.split(session.key).join('[redacted]')).replace(/\s+/g, ' ').trim().slice(0, 180);
@@ -622,6 +755,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if (DEMO) { toast('DEMO - nothing sent'); return Promise.resolve({ status: 200, data: { ok: false, demo: true, action: action } }); }
     var session = owner;
     if (!session || !session.ready) return Promise.reject(Error('Sign in to the queue first.'));
+    if (session.device) return Promise.reject(Error('This action requires a separate owner connection.'));
     var tok = proxyTok();
     if (!tok) { return Promise.reject(new Error('no write token on this device')); }
     var payload = Object.assign({ action: action }, body || {});
@@ -630,16 +764,58 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   }
   function redact(s) { return String(s == null ? '' : s).replace(/access_token=[^&\s"]+/g, 'access_token=REDACTED').replace(/EAA[A-Za-z0-9]{20,}/g, 'EAA...REDACTED'); }
 
-  document.getElementById('lockBtn').addEventListener('click', function () {
+  function queueDeviceLock(device) {
+    if (!device) return;
+    // Persist only the receipt that can revoke this single session, never a sign-in token.
+    pendingRevokes.add(device.revoke_token);
+    try { pair.queueRevoke(device.revoke_token); } catch (_) {}
+  }
+  function flushDeviceLocks() {
+    if (!pair || DEMO) return;
+    pair.pendingRevokes().forEach(function(proof) { pendingRevokes.add(proof); });
+    pendingRevokes.forEach(async function(proof) {
+      if (sendingRevokes.has(proof)) return;
+      sendingRevokes.add(proof);
+      try {
+        var result = await pairCall('wg_queue_session_revoke', {p_token:proof});
+        if (!result || result.ok !== true) throw Error('Unconfirmed lock.');
+        pendingRevokes.delete(proof);
+        pair.confirmedRevoke(proof);
+        if (!pendingRevokes.size) $('queueRevokeRetry').hidden = true;
+      } catch (_) {
+        if (!owner) {
+          $('queueAuthStatus').textContent = 'Queue locked in this browser. Server confirmation is pending and will retry when connected.';
+          $('queueRevokeRetry').hidden = false;
+        }
+      } finally {
+        sendingRevokes.delete(proof);
+        if (retryRevokes.delete(proof) && pendingRevokes.has(proof)) flushDeviceLocks();
+      }
+    });
+  }
+  function retryDeviceLocks() {
+    sendingRevokes.forEach(function(proof) { retryRevokes.add(proof); });
+    flushDeviceLocks();
+  }
+  $('queueRevokeRetry').addEventListener('click', retryDeviceLocks);
+  if (window.addEventListener) window.addEventListener('online', retryDeviceLocks);
+  $('lockBtn').addEventListener('click', function () {
+    var device = pair && pair.read();
+    queueDeviceLock(device);
     [OWNER_KEY, 'wgProxyToken', 'wg:proxytok'].forEach(clearStored);
-    endSession('Queue locked. Sign in to view your queue.');
+    if (pair) clearStored(pair.storageKey);
+    launchAttempt = null;
+    endSession('Queue locked. Open Wolf’s Garage on this PC and choose Social Queue to reconnect.');
+    flushDeviceLocks();
   });
   if (window.addEventListener) window.addEventListener('storage', function(e) {
-    if (DEMO || (e.key !== OWNER_KEY && e.key !== null)) return;
-    var latest = readOwnerKey();
+    if (DEMO || (e.key !== OWNER_KEY && e.key !== null && (!pair || e.key !== pair.storageKey))) return;
+    if (owner && e.key && e.key !== (owner.device ? pair.storageKey : OWNER_KEY)) return;
+    var device = pair && e.key === pair.storageKey ? pair.read() : null;
+    var latest = device ? device.token : (e.key === OWNER_KEY ? readOwnerKey() : '');
     if (owner && latest === owner.key) return;
     endSession('Queue sign-in changed in another tab.');
-    if (latest) signIn(latest);
+    if (latest) signIn(latest, device);
   });
 
   function renderCoverage() {
@@ -673,7 +849,8 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     lb.className = 'act' + (live === 'on' ? ' kill' : ' primary');
     // Enabled only when social_line actually returned a settings row; a failed load or a
     // pre-plan-A schema leaves it greyed so there is nothing to flip by accident.
-    lb.disabled = !(state.settings && state.settings.live_publishing != null);
+    lb.disabled = paired() || !(state.settings && state.settings.live_publishing != null);
+    lb.title = paired() ? 'Publishing settings require the full owner sign-in.' : '';
     $('tick').textContent = SQ.lastTick(state.runs, new Date());
     var b = SQ.lineBanner(days);
     var stale = (state.stale_pins || []).length ? state.stale_pins.length + ' pin' + (state.stale_pins.length === 1 ? '' : 's') + ' past date - unpinned in the order, fix the date or clear it' : '';
@@ -690,6 +867,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
 
   // The one place the page writes social.settings. John's tap, contract-mandated.
   function setLive(next) {
+    if (paired()) return Promise.resolve();
     return rpc('social_setting_set', { p_setting: 'live_publishing', p_value: next })
       .then(function (res) {
         // Demo mode already toasted 'DEMO - nothing saved'; never claim LIVE when nothing was written.
@@ -699,6 +877,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       .catch(function (e) { toast('Setting failed: ' + e.message); });
   }
   $('liveBtn').addEventListener('click', function () {
+    if (paired()) return;
     var plan = SQ.armPlan((state.settings || {}).live_publishing);
     if(plan.next==='on' && window.WGIG && state.line.some(function(p){return p.status==='approved' && window.WGIG.reviewHold(p);})){toast('Not armed. An approved post has missing media/caption or an unsafe event date. Fix or remove it from the line first.');return;}
     if (plan.mustType) {
@@ -799,6 +978,9 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if(!verified || verified.status!=='approved' || window.SQMediaReview.signature(verified)!==window.SQMediaReview.signature(Object.assign({},fresh,{status:'approved'})))throw Error('Approval result is not verified. Close and refresh before trying again.');
     await loadLine();return verified;
   }
+  if (pair) pair.mintCaptionSession = function() {
+    return paired() ? rpc('wg_studio_caption_session', {}) : null;
+  };
   function openMediaReview(id,start) {
     var p=state.line.filter(function(x){return x.id===id;})[0];
     if(!p){toast('Refresh the queue to load this post.');return;}
@@ -969,7 +1151,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       '<div class="btns">' + sel + '<button class="act" data-act="tag-user" type="button">TAG IN PHOTO</button><button class="act" data-act="tag-collab" type="button">COLLAB</button></div></div>' +
       '<div class="field"><label>Story</label><div class="btns" style="margin-top:0"><button class="act ' + (p.story_media ? 'copper' : '') + '" data-act="story-toggle" type="button">' + esc(story) + '</button></div>' +
       (p.story_media ? '<div class="hint">' + esc(p.story_media.path) + '</div>' : '') + '</div>' +
-      '<div class="field"><label>Epic edit</label><div class="hint">EPIC on a slide asks the cloud for the full retouch (OpenAI, style brief from your examples). DROP IN replaces a slide with a file from this laptop. Either way the slide gets the epic badge.</div><pre id="epicOut" style="display:none"></pre></div>' +
+      (paired() ? '' : '<div class="field"><label>Epic edit</label><div class="hint">EPIC on a slide asks the cloud for the full retouch (OpenAI, style brief from your examples). DROP IN replaces a slide with a file from this laptop. Either way the slide gets the epic badge.</div><pre id="epicOut" style="display:none"></pre></div>') +
       '<details><summary>Manual packet - put it up by hand</summary>' +
       '<div class="row">' + (packetLinks || 'no pictures') + '</div>' +
       '<textarea readonly id="packetCap">' + esc(SQ.fullCaption(p)) + '</textarea>' +
@@ -982,8 +1164,8 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     ex.innerHTML = (err ? '<div class="hint bad">handles failed: ' + esc(err) + ' (tag list is whatever was cached, maybe empty; Story, EPIC and the manual packet still work)</div>' : '') + extrasHtml(p);
     (p.media || []).forEach(function (m, i) {
       var host = document.querySelector('[data-slidebtns="' + i + '"]'); if (!host) { return; }
-      host.innerHTML = '<button class="act" data-act="view-media" data-slide="' + i + '" type="button">VIEW FULL PHOTO</button>' + '<button class="act" data-act="epic" data-slide="' + i + '" type="button">EPIC</button>' +
-        '<label class="act" style="display:inline-block">DROP IN<input type="file" accept="image/jpeg,image/png" data-slide="' + i + '" style="display:none"></label>';
+      host.innerHTML = '<button class="act" data-act="view-media" data-slide="' + i + '" type="button">VIEW FULL PHOTO</button>' + (paired() ? '' : '<button class="act" data-act="epic" data-slide="' + i + '" type="button">EPIC</button>' +
+        '<label class="act" style="display:inline-block">DROP IN<input type="file" accept="image/jpeg,image/png" data-slide="' + i + '" style="display:none"></label>');
     });
   }
   function renderExtras(p) {
@@ -1205,13 +1387,13 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       var list = SQ.commentsToShow(Array.isArray(rows) ? rows : (rows.comments || []));
       state.comments = list;
       if (!list.length) { $('tabComments').innerHTML = '<div class="empty">Inbox zero. Comments are pulled every 15 minutes.</div>'; return; }
-      $('tabComments').innerHTML = '<div class="cm">' + list.length + ' waiting · nothing sends until you tap SEND</div>' + list.map(function (c) {
+      $('tabComments').innerHTML = '<div class="cm">' + list.length + (paired() ? ' waiting · sending replies requires the full owner connection' : ' waiting · nothing sends until you tap SEND') + '</div>' + list.map(function (c) {
         return '<div class="card" style="grid-template-columns:1fr;cursor:default">' +
           '<div><div class="ct">@' + esc(c.username) + (c.owner_flag ? ' <span class="chip bad">OWNER?</span>' : '') + '</div>' +
           '<div class="cm">' + esc(c.post_id || c.ig_media_id || '') + ' · ' + esc(SQ.ago(c.commented_at, new Date())) + ' · ' + esc(c.status) + '</div>' +
           '<div class="row">' + esc(c.text) + '</div>' +
           '<textarea data-cid="' + esc(c.ig_comment_id) + '" placeholder="Reply in your words">' + esc(c.draft_reply || '') + '</textarea>' +
-          '<div class="btns"><button class="act primary" data-act="c-send" data-cid="' + esc(c.ig_comment_id) + '" type="button">SEND</button>' +
+          '<div class="btns"><button class="act primary" data-act="c-send" data-cid="' + esc(c.ig_comment_id) + '" type="button"'+(paired()?' disabled':'')+'>SEND</button>' +
           '<button class="act" data-act="c-skip" data-cid="' + esc(c.ig_comment_id) + '" type="button">SKIP</button></div></div></div>';
       }).join('');
     }).catch(function (e) { if (!DEMO && owner !== session) return; $('tabComments').innerHTML = '<div class="empty">Comments failed: ' + esc(e.message) + '</div>'; });
@@ -1332,13 +1514,20 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       fetch('data/social-queue-demo.json').then(function (r) { return r.json(); }).then(function (d) { state.demo = d; return loadLine(); }).then(applyUrlState)
         .catch(function (e) { $('lineCol').innerHTML = '<div class="empty">Demo fixture failed: ' + esc(e.message) + '</div>'; });
     } else {
+      flushDeviceLocks();
+      var device = pair && pair.read();
       var cached = readOwnerKey();
-      if (cached) signIn(cached);
-      else showSignIn('Sign in to view your queue.', false, false);
+      if (device) signIn(device.token, device);
+      else if (cached) signIn(cached);
+      else if (launchAttempt !== null) beginPairing();
+      else showSignIn('Open Wolf’s Garage on this PC and choose Social Queue.', false, false);
     }
     // Every tab, every 60 s (contract); loadLine only repaints the columns on the LINE tab, and
     // the poll flag keeps it from wiping a caption John is typing or an open kill-reason row.
-    setInterval(function () { if (DEMO || (owner && owner.ready)) loadLine({ poll: true }); }, 60000);
+    setInterval(function () {
+      flushDeviceLocks();
+      if (DEMO || (owner && owner.ready)) loadLine({ poll: true });
+    }, 60000);
   }
   boot();
   console.log('WG Social Queue v' + window.SQ_VERSION + (DEMO ? ' (demo data, read-only)' : ''));
