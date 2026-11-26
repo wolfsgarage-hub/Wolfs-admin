@@ -9,7 +9,7 @@ async function queue(){
  const html=read('social-queue.html'),{document,Event,HTMLElement}=parseHTML(html);document.readyState='loading';
  let post={id:'fixture',kind:'car',status:'pending',line_order:1,media:[{path:'data/demo/car/slide-1.jpg'}],caption_final:'Machine original.',caption_author:'machine',caption_options:[{text:'Machine option.',register:'hit'}],hashtags:tags,facts:{model:'C10'},tags:{}};
  const calls=[],data=new Map([['wgEvAdminKey','fixture-only']]);let failure='',modelDelay=null;
- const ctx={document,Event,HTMLElement,console:{log(){}},location:{search:'',href:'https://fixture.test/social-queue.html',origin:'https://fixture.test'},URL,Intl,Date,Map,Set,Promise,AbortController,requestAnimationFrame:f=>f(),setTimeout:()=>1,clearTimeout(){},setInterval(){},navigator:{clipboard:{writeText:async()=>{}}},localStorage:{getItem:k=>data.get(k)||null},prompt(){throw Error('unexpected prompt');},confirm(){throw Error('unexpected confirmation');}};ctx.window=ctx;
+ const ctx={document,Event,HTMLElement,console:{log(){}},location:{search:'',href:'https://fixture.test/social-queue.html',origin:'https://fixture.test'},URL,Intl,Date,Map,Set,Promise,AbortController,requestAnimationFrame:f=>f(),setTimeout:()=>1,clearTimeout(){},setInterval(){},navigator:{clipboard:{writeText:async()=>{}}},addEventListener(){},localStorage:{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)},prompt(){throw Error('unexpected prompt');},confirm(){throw Error('unexpected confirmation');}};ctx.window=ctx;
  ctx.fetch=async(url,options)=>{let body=JSON.parse(options.body||'{}'),name=url.split('/').pop();calls.push({name,body});let out;
  if(name==='social_line')out={line:[post],settings:{live_publishing:'off'},slot_plan:[]};
  else if(name==='social_runs'||name==='social_handles')out=[];
@@ -149,4 +149,23 @@ test('hosted Studio signs in through Queue connection and generates on the same 
   await s.ctx.__studio.callClaude('Connectivity test.','Reply.',[],32,true);
   assert.equal(s.requests.filter(r=>r.url.endsWith('/wg_studio_caption_session')).length,1);
   assert.equal(s.requests.filter(r=>r.url.endsWith('/anthropic-proxy')).length,1);
+});
+
+test('locking during photo review closes the dialog and discards its unsubmitted caption', async () => {
+  const q = await queue();
+  const {ctx, document} = q;
+  ctx.HTMLDialogElement = ctx.HTMLElement;
+  ctx.HTMLElement.prototype.showModal = function() { this.open = true; };
+  ctx.HTMLElement.prototype.close = function() { this.open = false; this.dispatchEvent(new ctx.Event('close')); };
+  ctx.__test.openMediaReview('fixture', 0);
+  q.input('mr-caption', 'Private unsaved caption in the photo review.');
+  document.getElementById('lockBtn').click();
+  await turn();
+  assert.equal(document.getElementById('wg-media-review'), null);
+  assert.equal(document.getElementById('queueContent').hidden, true);
+  assert.equal(document.getElementById('capText'), null);
+  assert.equal(ctx.__test.state.selectedId, null);
+  assert.equal(ctx.__test.state.captionText, null);
+  assert.equal(q.post.caption_final, 'Machine original.');
+  assert.equal(q.calls.some(c => /caption_v2|decide|publish/.test(c.name)), false);
 });
