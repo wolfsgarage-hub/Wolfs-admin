@@ -126,9 +126,50 @@ async function generate({rpc, ask, post, draft, suggestion, previous = ''}) {
   }
   throw Error(reason);
 }
+function onHostedStudio() {
+  return root.location && root.location.origin === 'https://wolfsgarage-hub.github.io';
+}
+
+// Obtain one caption-only credential for this request. The queue key stays with its existing RPC.
+async function generationToken() {
+  const read = key => {
+    try { return (root.localStorage.getItem(key) || '').trim(); }
+    catch { return ''; }
+  };
+  const explicit = read('wgpost:key');
+  if (onHostedStudio()) {
+    const owner = read('wgEvAdminKey');
+    if (owner) {
+      if (!root.WGIG || typeof root.WGIG.rpc !== 'function') {
+        throw Error('Queue connection is unavailable. Reload Studio and try again.');
+      }
+      let session;
+      try {
+        session = await root.WGIG.rpc('wg_studio_caption_session', {});
+      } catch {
+        throw Error('Studio could not verify the saved queue sign-in. Check Queue connection and try again.');
+      }
+      if (read('wgEvAdminKey') !== owner) {
+        throw Error('Queue sign-in changed. Try again with the current connection.');
+      }
+      const expires = Date.parse(session && session.expires_at);
+      if (!session || typeof session.token !== 'string' || !/^wgcap1\.[a-f0-9]{64}$/.test(session.token)
+          || !Number.isFinite(expires) || expires <= Date.now()) {
+        throw Error('Studio did not return a valid caption session. Try connecting again.');
+      }
+      return session.token;
+    }
+    if (!explicit) throw Error('Open Queue connection and sign in with your existing events admin key to generate captions.');
+    if (/^sk-/i.test(explicit)) throw Error('Use a WG Studio credential, never a provider API key.');
+    return explicit;
+  }
+  const fallback = explicit || read('wgProxyToken') || read('wg:proxytok');
+  if (/^sk-/i.test(fallback)) throw Error('Use the existing WG service token, not a provider key.');
+  return fallback;
+}
+
 async function ask(system,user){
- const storage=root.localStorage;const token=(storage.getItem('wgpost:key')||storage.getItem('wgProxyToken')||storage.getItem('wg:proxytok')||'').trim();
- if(/^sk-/i.test(token))throw Error('Use the existing WG service token, not a provider key.');
+ const token=await generationToken();
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
  try{const headers={'content-type':'application/json'};if(token)headers['x-wg-token']=token;
  const r=await root.fetch('https://pcqoivjzcokgdtlvoona.supabase.co/functions/v1/anthropic-proxy',{method:'POST',headers,signal:controller.signal,body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:900,system,messages:[{role:'user',content:[{type:'text',text:user}]}]})});
@@ -137,5 +178,5 @@ async function ask(system,user){
  return (d.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
  }catch(e){if(e.name==='AbortError')throw Error('Caption generation timed out. No automatic retry was sent.');throw e;}finally{clearTimeout(timer);}
 }
-return {version:'1.0.0',POLICY,snapshot,author,context,load,dataText,receipt,valid,saveNote,generate,ask};
+return {version:'1.1.0',generationToken,POLICY,snapshot,author,context,load,dataText,receipt,valid,saveNote,generate,ask};
 });

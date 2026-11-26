@@ -50,3 +50,103 @@ test('a missing owner sample receipt leaves the words in the editor and cannot c
   assert.equal(q.document.getElementById('capText').value,'Still waiting on that last bolt.');
   assert.equal(q.post.status,'pending');
 });
+
+const captionSessionFixture = 'wgcap1.' + '0123456789abcdef'.repeat(4);
+const hostedPages = 'https://wolfsgarage-hub.github.io';
+function signedInStudio() {
+  const s = studio();
+  const values = new Map([['wgEvAdminKey','fixture-owner'],['wgProxyToken','fixture-upload']]);
+  const requests = [];
+  s.ctx.location.origin = hostedPages;
+  s.ctx.localStorage = {getItem:key=>values.get(key)||null};
+  const fallback = s.ctx.fetch;
+  const issue = () => ({
+    token:captionSessionFixture,
+    expires_at:new Date(Date.now()+600000).toISOString()
+  });
+  let mint = issue;
+  s.ctx.fetch = async (url,options) => {
+    requests.push({url,options});
+    if (!url.endsWith('/wg_studio_caption_session')) return fallback(url,options);
+    return {ok:true,status:200,json:async()=>mint()};
+  };
+  return {...s,values,requests,replaceMint:fn=>{mint=fn;}};
+}
+test('hosted Studio, photo builder, diagnostics and queue obtain a fresh generation-only token for each request',async()=>{
+  const s=signedInStudio();
+  await s.ctx.__studio.callClaude(s.ctx.__studio.buildSystem(),'Owner topic.',[],900);
+  await s.ctx.WGStudioBridge.generatePhoto({base64:'Zml4dHVyZQ==',mediaType:'image/jpeg'});
+  await s.ctx.__studio.callClaude('Connectivity test.','Reply.',[],32,true);
+  await s.ctx.WGCaptionFeedback.ask('System','Caption');
+  const sessions=s.requests.filter(r=>r.url.endsWith('/wg_studio_caption_session'));
+  const models=s.requests.filter(r=>r.url.endsWith('/anthropic-proxy'));
+  assert.equal(sessions.length,4);
+  assert.equal(models.length,4);
+  for (const {options} of sessions) assert.deepEqual(JSON.parse(options.body),{p_key:'fixture-owner'});
+  for (const {options} of models) {
+    assert.equal(options.headers['x-wg-token'],captionSessionFixture);
+    assert.doesNotMatch(JSON.stringify(options),/fixture-owner|fixture-upload/);
+  }
+});
+test('expired, malformed and failed session exchanges stop before inference',async()=>{
+  for (const result of [null,{token:'something-else',expires_at:'2099-01-01'},
+      {token:'wgcap1.short',expires_at:'2099-01-01'},
+      {token:captionSessionFixture.toUpperCase(),expires_at:'2099-01-01'},
+      {token:captionSessionFixture,expires_at:'2001-01-01'},{token:captionSessionFixture}]) {
+    const s=signedInStudio();
+    s.replaceMint(()=>result);
+    await assert.rejects(s.ctx.WGCaptionFeedback.ask('System','Caption'),/caption session/);
+    assert.equal(s.requests.length,1);
+  }
+  const s=signedInStudio();
+  s.replaceMint(()=>{throw Error('server failed');});
+  await assert.rejects(s.ctx.WGCaptionFeedback.ask('System','Caption'),/verify the saved queue sign-in/);
+  assert.equal(s.requests.length,1);
+});
+test('changing or clearing the owner sign-in during mint cancels that request',async()=>{
+  for(const replacement of ['', 'replacement-owner']){
+    const s=signedInStudio();
+    s.replaceMint(()=>{s.values.set('wgEvAdminKey',replacement);
+      return {token:captionSessionFixture,expires_at:'2099-01-01'};});
+    await assert.rejects(s.ctx.WGCaptionFeedback.ask('System','Caption'),/sign-in changed/);
+    assert.equal(s.requests.length,1);
+  }
+});
+test('Pages with no owner key requires an explicit Studio credential, other origins keep shared-token behavior',async()=>{
+  const s=signedInStudio();
+  s.values.delete('wgEvAdminKey');
+  await assert.rejects(s.ctx.__studio.callClaude('Connectivity test.','Reply.',[],32,true),/Queue connection/);
+  assert.equal(s.requests.length,0);
+  s.values.set('wgpost:key','fixture-explicit-studio');
+  await s.ctx.__studio.callClaude('Connectivity test.','Reply.',[],32,true);
+  assert.equal(s.requests.length,1);
+  assert.equal(s.requests[0].options.headers['x-wg-token'],'fixture-explicit-studio');
+  s.ctx.location.origin='https://fixture.test';
+  s.values.delete('wgpost:key');
+  assert.equal(await s.ctx.WGCaptionFeedback.generationToken(),'fixture-upload');
+});
+
+test('hosted Studio signs in through Queue connection and generates on the same page',async()=>{
+  const s=signedInStudio(), doc=s.ctx.document;
+  s.values.clear();
+  s.ctx.localStorage.setItem=(key,value)=>s.values.set(key,value);
+  const send=s.ctx.fetch;
+  s.ctx.fetch=async(url,options)=>{
+    if(url.endsWith('/social_line')) return {ok:true,status:200,json:async()=>({ok:true,line:[],settings:{},slot_plan:[]})};
+    return send(url,options);
+  };
+  doc.readyState='complete';
+  vm.runInContext(read('scripts/instagram-studio-v39.js'),s.ctx);
+  const connection=doc.getElementById('ig-connect'), workflow=doc.getElementById('ig-workflow');
+  assert.ok(connection);
+  assert.equal(workflow.querySelector('a[href*="githack"]'),null);
+  connection.querySelector('#ig-admin-key').value='fixture-owner';
+  connection.querySelector('button').click();
+  await turn();
+  assert.equal(s.values.get('wgEvAdminKey'),'fixture-owner');
+  assert.equal(connection.querySelector('#ig-admin-key').value,'');
+  assert.equal(s.values.has('wgProxyToken'),false);
+  await s.ctx.__studio.callClaude('Connectivity test.','Reply.',[],32,true);
+  assert.equal(s.requests.filter(r=>r.url.endsWith('/wg_studio_caption_session')).length,1);
+  assert.equal(s.requests.filter(r=>r.url.endsWith('/anthropic-proxy')).length,1);
+});

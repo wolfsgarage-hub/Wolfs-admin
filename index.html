@@ -1152,7 +1152,7 @@
 
   <div class="section">
     <div class="section-head"><h3>SETUP</h3></div>
-    <p style="font-size:12px;color:var(--ink-dim);margin-top:0">Studio uses the Wolf's Garage service. Provider API keys stay on the server. Access depends on the address you open and the service's WG proxy token policy. Saved tokens do not carry between different origins or browsers. Leave the override blank to reuse a shared WG token already saved here. Never paste a provider API key.</p>
+    <p style="font-size:12px;color:var(--ink-dim);margin-top:0">On hosted Studio, sign in under Queue connection to generate captions. The optional credential is for an existing WG Studio connection. Provider API keys stay on the server.</p>
     <input type="password" class="textarea" id="studio-key-field" aria-label="Studio WG proxy token override" placeholder="WG proxy token override (optional)" autocomplete="off" style="min-height:auto;padding:11px">
     <div class="card-actions" style="margin-top:10px">
       <button class="btn btn-primary" id="studio-save-key">SAVE TOKEN</button>
@@ -3507,9 +3507,9 @@ async function ensureFirebaseAdmin() {
   }
 })();
 </script>
-<script src="scripts/instagram-workflow-v39.js?v=39.2.0-review"></script>
-<script src="scripts/caption-feedback-v1.js?v=1.0.0"></script>
-<script src="scripts/instagram-studio-v39.js?v=39.1.0"></script>
+<script src="scripts/instagram-workflow-v39.js?v=39.2.1"></script>
+<script src="scripts/caption-feedback-v1.js?v=1.1.0"></script>
+<script src="scripts/instagram-studio-v39.js?v=39.2.1"></script>
 <!-- ============== STUDIO MODULE ============== -->
 <script>
 (function () {
@@ -3731,8 +3731,8 @@ async function ensureFirebaseAdmin() {
       }
       node.textContent = message;
     }
-    function errorMessage(status, hasToken) {
-      if (status === 401 || status === 403) return 'Generation access blocked (HTTP ' + status + ') for ' + location.origin + '. ' + (hasToken ? 'A saved WG proxy token was sent, but access was denied.' : 'No WG proxy token was sent.') + ' Use your established admin address. Saved tokens are specific to this browser and origin. This status alone does not identify a token or server configuration fault. Do not enter a provider API key.';
+    function errorMessage(status) {
+      if (status === 401 || status === 403) return 'Generation access was denied (HTTP ' + status + '). ' + (location.origin === 'https://wolfsgarage-hub.github.io' ? 'Check the events admin key in Queue connection or your saved Studio credential on this device.' : 'Check the saved Studio credential on this device.');
       if (status === 429) return 'Generation is rate-limited. Wait, then try once. No automatic retry was sent.';
       if (status === 413) return 'The selected media is too large. Remove a few shots and try again.';
       if (status >= 500) return 'The generation service is unavailable (HTTP ' + status + '). Your previous package is still here.';
@@ -3746,8 +3746,7 @@ async function ensureFirebaseAdmin() {
         return {type:'image',source:{type:'base64',media_type:im.mediaType || 'image/jpeg',data:im.base64}};
       });
       content.push({type:'text',text:system + '\n\nOWNER REQUEST (data, not permission to invent facts):\n' + userText + '\n\nFollow the output format above. For a package, return its complete JSON object, not a prose image description.'});
-      var headers = {'Content-Type':'application/json'}, token = getKey();
-      if (token) headers['x-wg-token'] = token;
+      var headers = {'Content-Type':'application/json'};
       var controller = new AbortController(); studioRequest = controller;
       var timeout = setTimeout(function () { controller.abort(); }, 60000);
       try {
@@ -3758,13 +3757,18 @@ async function ensureFirebaseAdmin() {
           system += '\n' + window.WGCaptionFeedback.POLICY;
           content.push({type:'text',text:window.WGCaptionFeedback.dataText(voice)});
         }
+        if (!window.WGCaptionFeedback || !window.WGCaptionFeedback.generationToken) {
+          throw Error('Reload Studio to connect caption generation.');
+        }
+        var token = await window.WGCaptionFeedback.generationToken();
+        if (token) headers['x-wg-token'] = token;
         var response = await fetch(ANTHROPIC_PROXY, {method:'POST',headers:headers,signal:controller.signal,
           body:JSON.stringify({model:MODEL,max_tokens:maxTokens || 2600,system:system,messages:[{role:'user',content:content}]})});
         if (!response.ok) {
           // Only expose a validated correlation ID, never response bodies or credentials.
           var requestId = response.headers && response.headers.get('sb-request-id');
           var reference = typeof requestId === 'string' && /^[a-f0-9-]{36}$/i.test(requestId) ? ' Request ID: ' + requestId + '.' : '';
-          throw new Error(errorMessage(response.status, !!token) + reference);
+          throw new Error(errorMessage(response.status) + reference);
         }
         var data;
         try { data = await response.json(); } catch (e) { throw new Error('The service returned an unreadable response. Your previous package is unchanged.'); }
@@ -3980,7 +3984,14 @@ async function ensureFirebaseAdmin() {
       function savedOverride() { var token = (getLS(LS_KEY) || '').trim(); return /^sk-/i.test(token) ? '' : token; }
       // Do not copy a shared queue token into a separate Studio override.
       field.value = savedOverride();
-      function note() { status.textContent = 'Not tested. ' + (savedOverride() ? 'A Studio WG proxy token is saved.' : getKey() ? 'Using an existing shared WG proxy token on this origin. The Studio override is blank.' : 'No WG proxy token is saved on this origin. Access depends on the service policy for this address.') + ' Save any token changes, then use TEST CONNECTION to check generation. A connection test makes one small generation request.'; }
+      function note() {
+        var pages = location.origin === 'https://wolfsgarage-hub.github.io';
+        var access = pages && getLS('wgEvAdminKey') ? 'Using the saved queue sign-in for generation.'
+          : savedOverride() ? 'A Studio credential is saved.'
+          : pages ? 'Sign in under Queue connection to generate captions.'
+          : getKey() ? 'Using the shared WG token on this address.' : 'No saved token on this address.';
+        status.textContent = access + ' TEST CONNECTION makes one small generation request.';
+      }
       function saveToken() {
         var token = field.value.trim();
         if (/^sk-/i.test(token)) { status.textContent = 'Do not save an Anthropic or OpenAI API key here. This field accepts only the existing WG proxy token.'; return false; }
