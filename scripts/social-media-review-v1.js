@@ -1,4 +1,4 @@
-/* WG Social Queue media review v1.4.0. No approval on open, load or navigation. */
+/* WG Social Queue media review v1.5.0-review. No approval on open, load or navigation. */
 (function (root) {
   'use strict';
   var active = null;
@@ -17,6 +17,14 @@
     dialog.innerHTML='<div class="mr-header"><div><h2 id="mr-title">REVIEW THIS POST</h2><p id="mr-post"></p></div><button type="button" id="mr-close" class="act">CLOSE</button></div>'+
       '<div class="mr-body"><section class="mr-gallery" aria-label="Actual post media"><div id="mr-stage" class="mr-stage"></div><div class="mr-media-tools"><button type="button" class="act" id="mr-prev">PREVIOUS</button><span id="mr-count"></span><button type="button" class="act" id="mr-next">NEXT</button><button type="button" class="act" id="mr-enlarge">FULL PHOTO</button></div><p id="mr-media-status" role="status"></p></section>'+
       '<section class="mr-copy" aria-label="Caption and approval"><label for="mr-caption">CAPTION</label><textarea id="mr-caption" spellcheck="true"></textarea><label for="mr-tags">HASHTAGS</label><input id="mr-tags" type="text"><div class="btns"><button type="button" class="act" id="mr-save">SAVE CAPTION</button></div><p class="hint">Saving edits this draft only. It does not approve or publish it.</p><p id="mr-message" role="status" aria-live="polite"></p><label class="mr-confirm"><input type="checkbox" id="mr-confirm"> I have reviewed the pictures and this caption.</label><button type="button" class="act primary" id="mr-approve" disabled>APPROVE THIS POST</button><p class="hint">Approval puts this post in the existing publishing line. Opening this screen does not change publishing settings.</p></section></div>';
+    if(opts.regenerate){
+      var controlsHost=dialog.querySelector('.mr-copy'),controlsBox=document.createElement('div');
+      controlsBox.innerHTML='<label for="mr-suggestion">WHAT SHOULD CHANGE?</label><textarea id="mr-suggestion" maxlength="1000"></textarea><label><input id="mr-remember" type="checkbox"> Apply to future captions too</label><div class="btns"><button type="button" class="act" id="mr-feedback-save">SAVE SUGGESTION</button><button type="button" class="act" id="mr-regenerate">REGENERATE CAPTION</button></div><div id="mr-candidate" hidden><label for="mr-new-caption">NEW DRAFT</label><textarea id="mr-new-caption" readonly></textarea><button type="button" class="act" id="mr-use-draft">USE THIS DRAFT</button></div>';
+      controlsHost.insertBefore(controlsBox,dialog.querySelector('#mr-message'));
+      dialog.querySelector('#mr-suggestion').value=opts.suggestion||'';
+      dialog.querySelector('#mr-remember').checked=opts.scope==='all';
+    }
+    var candidate=null,candidateBase=null;
     document.body.appendChild(dialog);active=dialog;
     function el(id){return dialog.querySelector('#'+id);}
     el('mr-post').textContent=post.id+' | '+post.status;
@@ -30,6 +38,7 @@
       el('mr-save').disabled=busy||!pending||!dirty();el('mr-caption').readOnly=busy||!pending;el('mr-tags').readOnly=busy||!pending;
       el('mr-confirm').disabled=busy||!pending||!all||dirty();
       el('mr-approve').disabled=busy||!pending||!all||dirty()||!el('mr-confirm').checked||!draft().caption;
+      if(opts.regenerate){['mr-feedback-save','mr-regenerate','mr-use-draft','mr-suggestion','mr-remember'].forEach(function(id){el(id).disabled=busy||!pending;});}
       el('mr-close').disabled=busy;el('mr-enlarge').disabled=busy||!items.length;
       el('mr-count').textContent=items.length?(index+1)+' / '+items.length:'0 / 0';
       if(!pending)note('This post is '+post.status+'. Review only; no approval or edits from this screen.');
@@ -50,6 +59,52 @@
       controls();
     }
     function changed(){unconfirm();note(dirty()?'Unsaved caption changes. Save before approving.':'');}
+    if(opts.regenerate){
+      function clearCandidate() {
+        candidate = null;
+        el('mr-candidate').hidden = true;
+        el('mr-new-caption').value = '';
+      }
+      el('mr-regenerate').onclick = async function() {
+        if (busy || post.status !== 'pending') return;
+        busy = true;
+        clearCandidate();
+        controls();
+        note('Writing a new draft...');
+        try {
+          candidateBase = draft();
+          candidate = await opts.regenerate(clone(post), candidateBase, el('mr-suggestion').value);
+          el('mr-new-caption').value = candidate.caption + '\n\n' + candidate.hashtags.join(' ');
+          el('mr-candidate').hidden = false;
+          note('New draft ready. Choose USE THIS DRAFT to put it in the editor.');
+        } catch (error) {
+          note(error.message || 'Regeneration failed.');
+        } finally {
+          busy = false;
+          controls();
+        }
+      };
+      el('mr-use-draft').onclick = function() {
+        if (busy || post.status !== 'pending' || !candidate) return;
+        if (JSON.stringify(draft()) !== JSON.stringify(candidateBase)) {
+          clearCandidate();
+          note('Your caption changed. Regenerate again to use your latest edits.');
+          return;
+        }
+        el('mr-caption').value = candidate.caption;
+        el('mr-tags').value = candidate.hashtags.join(' ');
+        if (opts.onUseGenerated) opts.onUseGenerated(candidate.caption);
+        clearCandidate();
+        changed();
+      };
+      el('mr-feedback-save').onclick=async function(){if(busy||post.status!=='pending')return;busy=true;controls();try{await opts.saveSuggestion(post.id,el('mr-suggestion').value,el('mr-remember').checked?'all':'post');note('Suggestion saved. Caption and approval unchanged.');}catch(e){note(e.message||'Suggestion save failed.');}finally{busy=false;controls();}};
+      el('mr-suggestion').addEventListener('input', function() {
+        if (opts.onSuggestion) opts.onSuggestion('note', this.value);
+      });
+      el('mr-remember').addEventListener('change', function() {
+        if (opts.onSuggestion) opts.onSuggestion('scope', this.checked ? 'all' : 'post');
+      });
+    }
     el('mr-caption').addEventListener('input',changed);el('mr-tags').addEventListener('input',changed);
     el('mr-confirm').addEventListener('change',controls);
     el('mr-prev').onclick=function(){if(index>0&&!busy){index--;draw();}};el('mr-next').onclick=function(){if(index<items.length-1&&!busy){index++;draw();}};
@@ -60,6 +115,17 @@
     dialog.addEventListener('close',function(){var d=draft();cleanup();if(opts.onClose)opts.onClose(d,dirty());dialog.remove();if(active===dialog)active=null;});
     el('mr-close').onclick=function(){if(!busy)dialog.close();};
     dialog.showModal();draw();
+    if (opts.regenerate && opts.loadSuggestion) {
+      opts.loadSuggestion().then(function(f) {
+        if (active !== dialog || !dialog.open) return;
+        if (el('mr-suggestion').value !== f.note) el('mr-suggestion').value = f.note;
+        el('mr-remember').checked = f.scope === 'all';
+      }).catch(function() {
+        if (active === dialog && dialog.open && !el('mr-message').textContent) {
+          note('Could not load the saved suggestion. Reopen the post to retry.');
+        }
+      });
+    }
   }
-  root.SQMediaReview={version:'1.4.0',open:open,signature:signature,mediaList:mediaList,isVideo:isVideo};
+  root.SQMediaReview={version:'1.5.0-review',open:open,signature:signature,mediaList:mediaList,isVideo:isVideo};
 })(window);

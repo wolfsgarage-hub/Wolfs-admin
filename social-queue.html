@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="wg-version" content="1.4.0">
+<meta name="wg-version" content="1.5.0-review">
 <meta name="robots" content="noindex,nofollow">
-<title>WG Social Queue v1.4.0</title>
+<title>WG Social Queue v1.5.0-review</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;600&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0A0A0A;--red:#CC0000;--bone:#F5F1E8;--bone-dim:#b8b3a6;--copper:#C8922A;--panel:#141414;--panel-2:#1c1c1c;--border:rgba(245,241,232,.12)}
@@ -105,7 +105,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   'use strict';
   // Pure logic only. No document, no fetch, no localStorage in this block: it is extracted by
   // scripts/test-social-queue.mjs and run under node:test against a bare window object.
-  var SQ_VERSION = '1.4.0';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
+  var SQ_VERSION = '1.5.0-review';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
   var SQ = {};
   SQ.VERSION = SQ_VERSION;
   SQ.BUCKET_URL = 'https://pcqoivjzcokgdtlvoona.supabase.co/storage/v1/object/public/social-media/';
@@ -259,7 +259,8 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if (/—/.test(s)) { return 'No em dashes. Use a period or a comma.'; }
     if (/\s–\s/.test(s)) { return 'No dashes as punctuation. Use a period or a comma.'; }
     if (/\bshop\b/i.test(s)) { return 'Do not call it a shop. It is a garage or a community hub.'; }
-    if (/\bJohn\b/i.test(s)) { return 'Public copy says Wolf, never John.'; }
+    if (/\b(John|Jonathan|Prez)\b/i.test(s)) { return 'Public copy says Wolf, never John.'; }
+    if (/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(s)) { return 'No emojis in public copy.'; }
     return null;
   };
 
@@ -372,10 +373,11 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   window.SQ = SQ;
 })(window);
 </script>
-<script src="scripts/instagram-workflow-v39.js?v=39.0.0"></script>
+<script src="scripts/instagram-workflow-v39.js?v=39.2.0-review"></script>
+<script src="scripts/caption-feedback-v1.js?v=1.0.0"></script>
 <style>#sq-coverage{margin:16px 0;padding:14px;border:1px solid var(--line,#444)}#sq-coverage summary{cursor:pointer;font-weight:700}#sq-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:12px}#sq-days a{display:block;padding:10px;border:1px solid #444;color:#F5F1E8;text-decoration:none;background:#151515}#sq-days b,#sq-days span{display:block}#sq-days span{font-size:11px;margin-top:7px;color:#C8922A}#sq-days .empty-day{opacity:.65}#sq-coverage p{font-size:12px;line-height:1.5}</style>
-<link rel="stylesheet" href="scripts/social-media-review-v1.css?v=1.4.0">
-<script src="scripts/social-media-review-v1.js?v=1.4.0"></script>
+<link rel="stylesheet" href="scripts/social-media-review-v1.css?v=1.5.0-review">
+<script src="scripts/social-media-review-v1.js?v=1.5.0-review"></script>
 </head>
 <body>
 <header>
@@ -407,12 +409,54 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   <div class="pane" id="paneRuns"><div id="tabRuns"></div></div>
 </main>
 <div class="pin"></div>
-<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.4.0</footer>
+<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.5.0-review</footer>
 <div id="msg"></div>
 <script id="sq-app">
 (function () {
   'use strict';
   var SQ = window.SQ;
+  var CF = window.WGCaptionFeedback, feedbackDrafts = Object.create(null);
+  function feedbackDraft(id) {
+    if (!feedbackDrafts[id]) {
+      feedbackDrafts[id] = {note:'', scope:'post', noteEdited:false, scopeEdited:false,
+        loaded:false, loading:null, candidate:null, generated:null, busy:false};
+    }
+    return feedbackDrafts[id];
+  }
+  function syncSuggestionEditor(id) {
+    if (state.selectedId !== id) return;
+    var f = feedbackDraft(id), note = $('capSuggestion'), remember = $('capRemember');
+    if (note && note.value !== f.note) note.value = f.note;
+    if (remember) remember.checked = f.scope === 'all';
+  }
+  function editSuggestion(id, field, value) {
+    var f = feedbackDraft(id);
+    f[field] = value;
+    if (field === 'note') f.noteEdited = true;
+    if (field === 'scope') f.scopeEdited = true;
+    syncSuggestionEditor(id);
+  }
+  function loadSuggestion(id) {
+    var f = feedbackDraft(id);
+    if (f.loaded || !CF || DEMO) return Promise.resolve(f);
+    if (!f.loading) {
+      f.loading = CF.load(rpc, id).then(function(context) {
+        var saved = context.preferences.find(function(item) { return item.post_id === id; });
+        if (saved) {
+          if (!f.noteEdited) f.note = saved.note;
+          if (!f.scopeEdited) f.scope = saved.scope;
+        }
+        f.loaded = true;
+        syncSuggestionEditor(id);
+        return f;
+      }).finally(function() { f.loading = null; });
+    }
+    return f.loading;
+  }
+  async function saveSuggestion(id) {
+    var f = await loadSuggestion(id);
+    return CF.saveNote(rpc, id, f.note, f.scope);
+  }
   var SB = 'https://pcqoivjzcokgdtlvoona.supabase.co/rest/v1/rpc/';
   var ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBjcW9pdmp6Y29rZ2R0bHZvb25hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4MjM3NzgsImV4cCI6MjA5NDM5OTc3OH0.yp8ypvsFewABuCjLpewEocY-8vBUjz6gmLLHofYTzbo';
   var FN = 'https://pcqoivjzcokgdtlvoona.supabase.co/functions/v1/wg-ig-publish';
@@ -443,7 +487,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   }
   function toast(t) { var m = $('msg'); m.textContent = t; m.style.display = 'block'; setTimeout(function () { m.style.display = 'none'; }, 2600); }
 
-  var WRITE_RPCS = { social_post_decide: 1, social_post_caption: 1, social_post_reorder: 1, social_post_pin: 1,
+  var WRITE_RPCS = { social_caption_feedback: 1, social_post_caption_v2: 1, social_post_decide: 1, social_post_caption: 1, social_post_reorder: 1, social_post_pin: 1,
                      social_post_media: 1, social_post_upsert: 1, social_handle_upsert: 1, social_handle_delete: 1,
                      social_comment_set: 1, social_setting_set: 1 };
   function demoRpc(name, args) {
@@ -607,12 +651,20 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if(fresh.status!=='pending')throw Error('Only a pending post can be changed here.');
     return fresh;
   }
+  function verifyCaptionReceipt(result, author) {
+    if (!result || result.ok !== true) throw Error('The caption save was not confirmed.');
+    if (author === 'john' && result.voice_sample_id == null) {
+      throw Error('Voice sample receipt missing. Reopen the post to check the saved caption.');
+    }
+  }
   async function reviewSave(p,d) {
     var tags=reviewValues(d);await reviewCurrent(p);
-    var r=await rpc('social_post_caption',{p_id:p.id,p_text:d.caption,p_author:'john',p_hashtags:tags});
-    if(r && r.ok===false)throw Error('The caption was not saved.');
+    if(!CF)throw Error('Caption feedback module unavailable. Nothing saved.');
+    var author=CF.author(p,d.caption,feedbackDraft(p.id).generated);
+    var r=await rpc('social_post_caption_v2',{p_id:p.id,p_text:d.caption,p_author:author,p_hashtags:tags,p_expected:CF.snapshot(p)});
+    verifyCaptionReceipt(r, author);
     var saved=await rpc('social_post_get',{p_id:p.id});
-    var expected=Object.assign({},p,{caption_final:d.caption,caption_author:'john',hashtags:tags});
+    var expected=Object.assign({},p,{caption_final:d.caption,caption_author:author,hashtags:tags});
     if(!saved || window.SQMediaReview.signature(saved)!==window.SQMediaReview.signature(expected))throw Error('Save could not be verified or the post changed. Your typed words are still here.');
     if(state.selectedId===p.id){state.captionText=null;state.hashText=null;state.captionPick=null;}
     await loadLine();return saved;
@@ -623,8 +675,9 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if(fresh.caption_final && (fresh.caption_final!==d.caption || JSON.stringify(fresh.hashtags||[])!==JSON.stringify(tags)))throw Error('Save the caption you are reviewing before approving.');
     if(!fresh.caption_final){
       if(!(fresh.caption_options||[]).some(function(o){return o.text===d.caption;}) || JSON.stringify(fresh.hashtags||[])!==JSON.stringify(tags))throw Error('Save the edited caption before approving.');
-      var saved=await rpc('social_post_caption',{p_id:p.id,p_text:d.caption,p_author:'machine',p_hashtags:tags});
-      if(saved && saved.ok===false)throw Error('Caption selection failed. Nothing was approved.');
+      if(!CF)throw Error('Caption feedback module unavailable. Nothing approved.');
+      var saved=await rpc('social_post_caption_v2',{p_id:p.id,p_text:d.caption,p_author:'machine',p_hashtags:tags,p_expected:CF.snapshot(fresh)});
+      verifyCaptionReceipt(saved, 'machine');
       var expected=Object.assign({},fresh,{caption_final:d.caption,caption_author:'machine',hashtags:tags});
       fresh=await rpc('social_post_get',{p_id:p.id});
       if(!fresh || window.SQMediaReview.signature(fresh)!==window.SQMediaReview.signature(expected))throw Error('Post changed before approval. Close and review again.');
@@ -643,7 +696,24 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     var saved=p.caption_final || ((p.caption_options||[])[pick]||{}).text || '';
     var caption=state.selectedId===id && state.captionText!=null?state.captionText:saved;
     var hashes=state.selectedId===id && state.hashText!=null?state.hashText:(p.hashtags||[]).join(' ');
-    try{window.SQMediaReview.open({post:p,start:start,caption:caption,hashtags:hashes.split(/\s+/).filter(Boolean),savedCaption:saved,savedHashtags:p.hashtags||[],mediaUrl:SQ.mediaUrl,save:reviewSave,approve:reviewApprove,onClose:function(d,dirty){
+    try{window.SQMediaReview.open({post:p,start:start,caption:caption,hashtags:hashes.split(/\s+/).filter(Boolean),savedCaption:saved,savedHashtags:p.hashtags||[],mediaUrl:SQ.mediaUrl,save:reviewSave,approve:reviewApprove,
+      suggestion:feedbackDraft(p.id).note,scope:feedbackDraft(p.id).scope,
+      regenerate: CF && !DEMO ? async function(post, draft, suggestion) {
+        await reviewCurrent(post);
+        var feedback = feedbackDraft(post.id);
+        var result = await CF.generate({
+          rpc: rpc, ask: CF.ask, post: post, draft: draft.caption,
+          suggestion: suggestion, previous: feedback.lastCandidate
+        });
+        await reviewCurrent(post);
+        feedback.lastCandidate = result.pkg.caption;
+        return result.pkg;
+      } : null,
+      onUseGenerated: function(text) { feedbackDraft(p.id).generated = text; },
+      loadSuggestion:function(){return loadSuggestion(p.id);},
+      saveSuggestion:function(){return saveSuggestion(p.id);},
+      onSuggestion:function(field,value){editSuggestion(p.id,field,value);},
+      onClose:function(d,dirty){
       if(dirty){select(id);state.captionText=d.caption;state.hashText=d.hashtags;state.captionPick=null;renderDetail();}
     }});}catch(e){toast(e.message);}
   }
@@ -723,6 +793,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       '<div class="hint' + (hv.ok ? '' : ' bad') + '" id="hashHint">' + esc(hv.ok ? (hv.tags.length + ' tag' + (hv.tags.length === 1 ? '' : 's')) : hv.errors.join(' · ')) + '</div></div>' +
       '<div class="btns"><button class="act primary" data-act="use-caption" type="button">SAVE CAPTION</button>' +
       '<button class="act" data-act="reset-caption" type="button">RESET EDITS</button></div>' +
+      feedbackHtml(p) +
       '<details class="caption-options"><summary>Suggested captions (' + opts.length + ')</summary>' + radios + '</details>' +
       '<details><summary>Photo notes</summary><div class="hint">' + esc(Object.keys(p.facts || {}).filter(function(k){var v=p.facts[k];return v && k!== 'shoot_note' && (Array.isArray(v)||typeof v!=='object');}).map(function(k){return k+'='+ (Array.isArray(p.facts[k])?p.facts[k].join('/'):p.facts[k]);}).join(' · ') || 'No verified notes supplied.') + '</div></details></section>';
 
@@ -731,6 +802,13 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     var p = selected();
     if (!p) { $('detailCol').innerHTML = '<div class="empty">Pick a post on the left.</div>'; return; }
     if (state.detailFor !== p.id) { state.detailFor = p.id; state.captionPick = null; state.captionText = null; state.hashText = null; }
+    if (CF && !DEMO && !feedbackDraft(p.id).loaded) {
+      loadSuggestion(p.id).catch(function() {
+        if (state.selectedId === p.id && $('capFeedbackStatus') && !feedbackDraft(p.id).message) {
+          $('capFeedbackStatus').textContent = 'Could not load the saved suggestion. Reopen the post to retry.';
+        }
+      });
+    }
     var slides = (p.media || []).map(function (m, i) {
       return '<div class="slide"><img src="' + esc(SQ.mediaUrl(m.cover_path || m.path)) + '" alt="slide ' + (i + 1) + '">' +
         '<span class="chip tier ' + (m.edit_tier === 'epic' ? 'bone' : '') + '">' + esc(m.edit_tier || 'raw') + '</span>' +
@@ -837,18 +915,59 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     };
     reader.readAsDataURL(file);
   }
-  function saveCaption(p) {
-    var choice = SQ.captionChoice(p.caption_options || [], state.captionPick, $('capText').value);
-    if (!choice) { toast('Nothing to save - pick an option or type a caption'); return Promise.resolve(); }
-    // Same gate as the comment SEND button: what John types is what posts, so the hard lines
-    // (em dash / shop / John) are checked here too, not only on the machine side.
-    var bad = SQ.voiceCheck(choice.text);
-    if (bad) { toast(bad); return Promise.resolve(); }
-    var hv = SQ.parseHashtags($('hashText').value);
-    if (!hv.ok) { toast(hv.errors[0]); return Promise.resolve(); }
-    return rpc('social_post_caption', { p_id: p.id, p_text: choice.text, p_author: choice.author, p_hashtags: hv.tags })
-      .then(function () { toast(choice.author === 'john' ? 'Saved your words (voice sample filed)' : 'Saved option: ' + (choice.register || 'machine')); state.captionText = null; state.hashText = null; return loadLine(); })
-      .catch(function (e) { toast('Save failed: ' + e.message); });
+  async function saveCaption(p) {
+    if(!CF){toast('Caption feedback module unavailable. Nothing saved.');return;}
+    try {
+      var text=$('capText').value.trim(),tags=reviewValues({caption:text,hashtags:$('hashText').value});
+      await reviewCurrent(p);
+      var author=CF.author(p,text,feedbackDraft(p.id).generated);
+      var result=await rpc('social_post_caption_v2',{p_id:p.id,p_text:text,p_author:author,p_hashtags:tags,p_expected:CF.snapshot(p)});
+      verifyCaptionReceipt(result, author);
+      var saved=await rpc('social_post_get',{p_id:p.id});
+      var expected=Object.assign({},p,{caption_final:text,caption_author:author,hashtags:tags});
+      if(!saved||window.SQMediaReview.signature(saved)!==window.SQMediaReview.signature(expected))throw Error('Save could not be verified or this post changed.');
+      toast(author==='john' && result.voice_sample_id!=null?'Saved. Voice example #'+result.voice_sample_id+' is available for future drafts.':'Caption saved. No new voice example.');
+      if(state.selectedId===p.id){state.captionText=null;state.hashText=null;state.captionPick=null;}
+      await loadLine();
+    } catch(e){toast('Save failed: '+e.message);}
+  }
+  function feedbackHtml(p) {
+    var f=feedbackDraft(p.id),disabled=(f.busy||p.status!=='pending'||DEMO||!CF)?' disabled':'';
+    return '<div class="field"><label for="capSuggestion">What should change?</label><textarea id="capSuggestion" maxlength="1000" placeholder="Shorter. Lead with the joke. A little less harsh.">'+esc(f.note)+'</textarea>'+
+      '<label><input type="checkbox" id="capRemember"'+(f.scope==='all'?' checked':'')+'> Apply this suggestion to future captions too</label>'+
+      '<div class="btns"><button type="button" class="act" data-act="save-feedback"'+disabled+'>SAVE SUGGESTION</button><button type="button" class="act" data-act="regenerate-caption"'+disabled+'>REGENERATE CAPTION</button></div>'+
+      '<p class="hint">Regenerate uses your saved voice examples and this suggestion. It leaves your caption in place. Save a blank suggestion to remove it.</p>'+
+      '<p id="capFeedbackStatus" role="status">'+esc(f.message||'')+'</p>'+
+      (f.candidate?'<label for="capCandidate">New draft</label><textarea id="capCandidate" readonly>'+esc(f.candidate.pkg.caption)+'\n\n'+esc(f.candidate.pkg.hashtags.join(' '))+'</textarea><button type="button" class="act" data-act="use-generated"'+disabled+'>USE THIS DRAFT</button><p class="hint">Hashtags are suggestions for review, not verified popularity research.</p>':'')+'</div>';
+  }
+  async function feedbackAction(p,act) {
+    if(DEMO){toast('DEMO: nothing generated or saved.');return;}
+    if(!CF||p.status!=='pending')return;
+    var f=feedbackDraft(p.id);if(f.busy)return;
+    var note = $('capSuggestion').value, scope = $('capRemember').checked ? 'all' : 'post';
+    if (note !== f.note) editSuggestion(p.id, 'note', note);
+    if (scope !== f.scope) editSuggestion(p.id, 'scope', scope);
+    if(act==='use-generated'){
+      if(!f.candidate)return;
+      if(f.candidate.base!==window.SQMediaReview.signature(p)||f.candidate.draft!==$('capText').value||f.candidate.tags!==$('hashText').value){toast('The post or your draft changed. Regenerate again; your edits are preserved.');return;}
+      state.captionText=f.candidate.pkg.caption;state.hashText=f.candidate.pkg.hashtags.join(' ');state.captionPick=null;f.generated=f.candidate.pkg.caption;f.candidate=null;
+      f.message='Draft selected. Save it, then review every photo and confirm before approval.';renderDetail();return;
+    }
+    if(act==='regenerate-caption')f.candidate=null;
+    f.busy=true;var draft=$('capText').value,tags=$('hashText').value;f.message='Working...';renderDetail();
+    try {
+      if(act==='save-feedback'){
+        await saveSuggestion(p.id);f.message=f.note.trim()?'Suggestion saved for '+(f.scope==='all'?'future captions.':'this post.'):'Saved suggestion removed.';
+      } else {
+        await reviewCurrent(p);
+        var result=await CF.generate({rpc:rpc,ask:CF.ask,post:p,draft:draft,suggestion:f.note,previous:f.lastCandidate});
+        await reviewCurrent(p);
+        f.lastCandidate=result.pkg.caption;
+        f.candidate=Object.assign(result,{base:window.SQMediaReview.signature(p),draft:draft,tags:tags});
+        f.message='New draft ready using '+result.receipt.sample_ids.length+' voice examples. Your caption is unchanged.';
+      }
+    }catch(e){f.message=e.message||'Request failed. Your draft is unchanged.';}
+    finally{f.busy=false;if(state.selectedId===p.id)renderDetail();}
   }
   function bindDetailEvents() {
     var col = $('detailCol');
@@ -858,10 +977,12 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
         state.captionPick = parseInt(ev.target.value, 10);
         var o = (p.caption_options || [])[state.captionPick];
         $('capText').value = o ? (o.text || '') : ''; state.captionText = $('capText').value;
-        if (o) { saveCaption(p); }   // v1.1: tapping a radio is the pick; no second USE THIS tap needed
+        // Selecting a suggestion stages it; SAVE CAPTION is the explicit write.
       }
     });
     col.addEventListener('input', function (ev) {
+      if (ev.target.id === 'capSuggestion') { editSuggestion(state.selectedId, 'note', ev.target.value); }
+      if (ev.target.id === 'capRemember') { editSuggestion(state.selectedId, 'scope', ev.target.checked ? 'all' : 'post'); }
       if (ev.target.id === 'capText') { state.captionText = ev.target.value; }
       if (ev.target.id === 'hashText') {
         state.hashText = ev.target.value;
@@ -874,7 +995,8 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       var b = ev.target.closest('button.act'); if (!b) return;
       var p = selected(); if (!p) return;
       var act = b.getAttribute('data-act');
-      if (act === 'focus-caption') { focusCaption(); }
+      if (['save-feedback','regenerate-caption','use-generated'].indexOf(act)>=0) { feedbackAction(p,act); }
+      else if (act === 'focus-caption') { focusCaption(); }
       else if (act === 'view-media') { openMediaReview(p.id, Number(b.getAttribute('data-slide')) || 0); }
       else if (act === 'use-caption') { b.disabled = true; saveCaption(p).then(function () { b.disabled = false; }); }
       else if (act === 'reset-caption') { state.captionPick = null; state.captionText = null; state.hashText = null; renderDetail(); }

@@ -1,0 +1,52 @@
+// DOM fixtures only. Real browser image decoding/layout is a separate browser suite.
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),vm=require('vm');
+const {parseHTML}=require('linkedom');const root=path.resolve(__dirname,'..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const turn=()=>new Promise(r=>setImmediate(r));
+const tags=['#wolfsgarage','#c10','#trucks','#hotrods','#pnwcars'];
+const pkg={caption:'So much for the parts budget.',hashtags:tags};
+async function queue(){
+ const html=read('social-queue.html'),{document,Event,HTMLElement}=parseHTML(html);document.readyState='loading';
+ let post={id:'fixture',kind:'car',status:'pending',line_order:1,media:[{path:'data/demo/car/slide-1.jpg'}],caption_final:'Machine original.',caption_author:'machine',caption_options:[{text:'Machine option.',register:'hit'}],hashtags:tags,facts:{model:'C10'},tags:{}};
+ const calls=[],data=new Map([['wgEvAdminKey','fixture-only']]);let failure='',modelDelay=null;
+ const ctx={document,Event,HTMLElement,console:{log(){}},location:{search:'',href:'https://fixture.test/social-queue.html',origin:'https://fixture.test'},URL,Intl,Date,Map,Set,Promise,AbortController,requestAnimationFrame:f=>f(),setTimeout:()=>1,clearTimeout(){},setInterval(){},navigator:{clipboard:{writeText:async()=>{}}},localStorage:{getItem:k=>data.get(k)||null},prompt(){throw Error('unexpected prompt');},confirm(){throw Error('unexpected confirmation');}};ctx.window=ctx;
+ ctx.fetch=async(url,options)=>{let body=JSON.parse(options.body||'{}'),name=url.split('/').pop();calls.push({name,body});let out;
+ if(name==='social_line')out={line:[post],settings:{live_publishing:'off'},slot_plan:[]};
+ else if(name==='social_runs'||name==='social_handles')out=[];
+ else if(name==='social_caption_context')out={ok:true,samples:[{id:7,source:'page-edit',text:'The budget left first.'}],feedback:[]};
+ else if(name==='social_post_get')out=JSON.parse(JSON.stringify(post));
+ else if(name==='social_post_caption_v2'){if(failure==='save')return {ok:true,status:200,json:async()=>({ok:false})};post={...post,caption_final:body.p_text,caption_author:body.p_author,hashtags:body.p_hashtags};out={...post,ok:true,voice_sample_id:body.p_author==='john' && failure!=='receipt'?8:null};}
+ else if(name==='social_caption_feedback')out={ok:true,post_id:body.p_id,note:body.p_note,scope:body.p_scope};
+ else if(name==='anthropic-proxy'){if(modelDelay)await modelDelay;if(failure==='generate')throw Error('fixture generation failed');out={content:[{type:'text',text:JSON.stringify(pkg)}]};}
+ else throw Error('Unpermitted endpoint: '+name);
+ return {ok:true,status:200,json:async()=>out};};
+ vm.createContext(ctx);for(const p of ['scripts/instagram-workflow-v39.js','scripts/caption-feedback-v1.js','scripts/social-media-review-v1.js'])vm.runInContext(read(p),ctx);
+ vm.runInContext(html.match(/<script id="sq-logic">([\s\S]*?)<\/script>/)[1],ctx);
+ let app=html.match(/<script id="sq-app">([\s\S]*?)<\/script>/)[1],cut=app.lastIndexOf('})();');app=app.slice(0,cut)+'window.__test={state,selected,saveCaption,feedbackAction,feedbackDraft,renderDetail,openMediaReview};\n'+app.slice(cut);vm.runInContext(app,ctx);await turn();await turn();
+ return {ctx,document,calls,get post(){return post;},setFailure:x=>failure=x,setDelay:x=>modelDelay=x,input(id,value){const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));},act:async act=>ctx.__test.feedbackAction(ctx.__test.selected(),act),save:async()=>ctx.__test.saveCaption(ctx.__test.selected())};
+}
+test('queue regeneration preserves caption until explicit draft selection and save',async()=>{const q=await queue();q.input('capSuggestion','Less harsh.');await q.act('regenerate-caption');assert.equal(q.document.getElementById('capText').value,'Machine original.');assert.equal(q.post.caption_final,'Machine original.');assert.equal(q.calls.filter(c=>c.name==='social_post_caption_v2').length,0);await q.act('use-generated');assert.equal(q.document.getElementById('capText').value,pkg.caption);assert.equal(q.post.caption_final,'Machine original.');await q.save();assert.equal(q.post.caption_author,'machine');assert.equal(q.post.status,'pending');assert.equal(q.calls.filter(c=>/decide|setting|publish/.test(c.name)).length,0);});
+test('manual edit is saved as owner words with snapshot; failure keeps draft and reports failure',async()=>{const q=await queue();q.input('capText','Well damn. There goes the budget.');q.setFailure('save');await q.save();assert.equal(q.document.getElementById('capText').value,'Well damn. There goes the budget.');assert.match(q.document.getElementById('msg').textContent,/Save failed/);q.setFailure('');await q.save();const call=q.calls.filter(c=>c.name==='social_post_caption_v2').at(-1);assert.equal(call.body.p_author,'john');assert.equal(call.body.p_expected.caption_final,'Machine original.');assert.match(q.document.getElementById('msg').textContent,/example #8/);});
+test('typing after regeneration prevents candidate overwriting newer words',async()=>{const q=await queue();await q.act('regenerate-caption');q.input('capText','New owner draft.');await q.act('use-generated');assert.equal(q.document.getElementById('capText').value,'New owner draft.');assert.match(q.document.getElementById('msg').textContent,/changed/);});
+test('generation failure preserves caption and suggestion',async()=>{const q=await queue();q.input('capText','My draft.');q.input('capSuggestion','Shorter.');q.setFailure('generate');await q.act('regenerate-caption');assert.equal(q.document.getElementById('capText').value,'My draft.');assert.equal(q.document.getElementById('capSuggestion').value,'Shorter.');assert.match(q.document.getElementById('capFeedbackStatus').textContent,/failed/);});
+test('suggestion save has no caption, approval or publishing side effects',async()=>{const q=await queue();q.input('capSuggestion','Dry humor.');q.document.getElementById('capRemember').checked=true;await q.act('save-feedback');const c=q.calls.find(c=>c.name==='social_caption_feedback');assert.equal(c.body.p_scope,'all');assert.equal(q.post.caption_final,'Machine original.');assert.equal(q.post.status,'pending');});
+test('photo review stays fail closed without decoded media; generated edit clears confirmation',async()=>{const q=await queue(),ctx=q.ctx;ctx.HTMLDialogElement=ctx.HTMLElement;ctx.HTMLElement.prototype.showModal=function(){this.open=true;};ctx.HTMLElement.prototype.close=function(){this.open=false;this.dispatchEvent(new ctx.Event('close'));};ctx.__test.openMediaReview('fixture',0);const el=id=>q.document.getElementById(id);assert.equal(el('mr-approve').disabled,true);await el('mr-regenerate').onclick();assert.equal(el('mr-caption').value,'Machine original.');el('mr-confirm').checked=true;el('mr-use-draft').onclick();assert.equal(el('mr-caption').value,pkg.caption);assert.equal(el('mr-confirm').checked,false);assert.equal(el('mr-approve').disabled,true);assert.equal(q.post.status,'pending');el('mr-close').onclick();assert.equal(el('capText').value,pkg.caption);});
+function studio(){
+ const html=read('index.html'),{document,Event}=parseHTML(html);document.readyState='loading';let unavailable=false;const calls=[];
+ const ctx={document,Event,console,location:{origin:'https://fixture.test'},URL,Intl,Date,Map,Set,Promise,AbortController,TextEncoder,Uint8Array,setTimeout:()=>1,clearTimeout(){},localStorage:{getItem:k=>k==='wgEvAdminKey'?'fixture-only':null},alert(){},navigator:{},addEventListener(){}};ctx.window=ctx;
+ ctx.fetch=async(url,options)=>{const body=JSON.parse(options.body);calls.push({url,body});if(url.endsWith('/social_caption_context'))return {ok:true,status:200,json:async()=>unavailable?{ok:false}:{ok:true,samples:[{id:9,source:'page-edit',text:'A new owner expression.'}],feedback:[{post_id:'fixture',scope:'all',note:'Less harsh.'}]}};if(url.endsWith('/anthropic-proxy'))return {ok:true,status:200,json:async()=>({content:[{type:'text',text:body.max_tokens===32?'WG_DIAGNOSTIC_OK':JSON.stringify(pkg)}]})};throw Error('unexpected URL');};
+ vm.createContext(ctx);vm.runInContext(read('scripts/instagram-workflow-v39.js'),ctx);vm.runInContext(read('scripts/caption-feedback-v1.js'),ctx);
+ let code=[...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1],cut=code.lastIndexOf('})();');code=code.slice(0,cut)+'window.__studio={callClaude,buildSystem};'+code.slice(cut);vm.runInContext(code,ctx);return {ctx,calls,fail:()=>unavailable=true};
+}
+test('real Studio single and photo-batch adapters retrieve owner style before calling the model',async()=>{const s=studio();await s.ctx.__studio.callClaude(s.ctx.__studio.buildSystem(),'Owner topic.',[],900);const p=await s.ctx.WGStudioBridge.generatePhoto({base64:'Zml4dHVyZQ==',mediaType:'image/jpeg'});assert.equal(s.calls.filter(c=>c.url.endsWith('social_caption_context')).length,2);for(const c of s.calls.filter(c=>c.url.endsWith('anthropic-proxy'))){assert.match(JSON.stringify(c.body.messages),/A new owner expression/);assert.match(JSON.stringify(c.body.messages),/Less harsh/);assert.ok(!c.body.system.includes('A new owner expression'));}assert.deepEqual(Array.from(p._voiceContext.sample_ids),[9]);});
+test('Studio fails before the model when context is unavailable, but diagnostic connection test works',async()=>{const s=studio();s.fail();await assert.rejects(s.ctx.__studio.callClaude('System.','Topic.',[],900),/unavailable/);assert.equal(s.calls.filter(c=>c.url.endsWith('anthropic-proxy')).length,0);assert.equal(await s.ctx.__studio.callClaude('Connectivity test.','Reply.',[],32,true),'WG_DIAGNOSTIC_OK');});
+
+test('a missing owner sample receipt leaves the words in the editor and cannot claim a voice sample', async () => {
+  const q = await queue();
+  q.input('capText','Still waiting on that last bolt.');
+  q.setFailure('receipt');
+  await q.save();
+  assert.match(q.document.getElementById('msg').textContent,/Voice sample receipt missing/);
+  assert.equal(q.document.getElementById('capText').value,'Still waiting on that last bolt.');
+  assert.equal(q.post.status,'pending');
+});
