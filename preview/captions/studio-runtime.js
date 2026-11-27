@@ -124,7 +124,7 @@ async function requestCaption(operation,subject,system,userText,images,maxTokens
     };
     if (operation === 'generate' && selScenes !== 'auto') body.sceneCount=Number(selScenes);
     const response = await fetch('/api/caption-preview',{
-      method:'POST',headers:{'content-type':'application/json'},credentials:'omit',redirect:'error',
+      method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',mode:'same-origin',redirect:'error',
       signal:controller.signal,body:JSON.stringify(body),
     });
     if (!response.ok) {
@@ -174,7 +174,7 @@ async function initialize() {
   });
   try {
     await Promise.all(Object.entries(fixtures).map(async ([subject,info]) => {
-      const response = await fetch('/fixtures/'+subject+'.png',{credentials:'omit',redirect:'error'});
+      const response = await fetch('/fixtures/'+subject+'.png',{credentials:'same-origin',mode:'same-origin',redirect:'error'});
       if (!response.ok) throw Error('Could not load sample photo: '+info.label+'.');
       const blob = await response.blob();
       const file = new File([blob],subject+'.png',{type:'image/png'});

@@ -22,6 +22,17 @@ test('queue and media review use a fixture-only provider and preserve explicit s
   const requests = [], errors = [], unexpected = [];
   page.on('pageerror', error => errors.push(error.message));
   const origin = 'https://caption-preview.test';
+  // Vercel protects the HTML, fixture images, and caption endpoint with the same session cookie.
+  await page.addInitScript(() => {
+    const fetchWithSession = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const request = new Request(input, init);
+      if (request.credentials !== 'same-origin' || request.mode !== 'same-origin') {
+        throw Error('Preview requests must carry the session cookie only to the preview origin.');
+      }
+      return fetchWithSession(request);
+    };
+  });
   const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+UYAAAAASUVORK5CYII=', 'base64');
   const tags = ['#truckart','#stepside','#pickup','#garagelife','#wolfsGarage'];
   const captions = ['Red tin rides low.', 'Silver wheels set it off.'];

@@ -7,7 +7,7 @@ async function ask(system, user, imagePaths) {
   if (imagePaths.length !== 1 || imagePaths[0] !== fixturePath) {
     throw Error('Regenerate requires the truck fixture.');
   }
-  const picture = await fetch(fixturePath, { credentials:'omit', redirect:'error' });
+  const picture = await fetch(fixturePath, { credentials:'same-origin',mode:'same-origin', redirect:'error' });
   if (!picture.ok) throw Error('The fixture photo did not load.');
   const blob = await picture.blob();
   if (blob.type !== 'image/png' || blob.size > 1024 * 1024) throw Error('Unexpected fixture photo.');
@@ -22,7 +22,7 @@ async function ask(system, user, imagePaths) {
     {type:'text',text:user},
   ];
   const response = await fetch('/api/caption-preview', {
-    method:'POST', credentials:'omit', redirect:'error', headers:{'Content-Type':'application/json'},
+    method:'POST', credentials:'same-origin',mode:'same-origin', redirect:'error', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({previewOperation:'regenerate',previewSubject:'truck',system,
       messages:[{role:'user',content}],max_tokens:900}),
     signal:AbortSignal.timeout(30000),
