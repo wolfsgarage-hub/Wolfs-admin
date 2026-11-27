@@ -333,3 +333,55 @@ test('approval includes the reviewed snapshot and leaves a concurrently edited p
   assert.equal(x.el('confirm').checked,false);
   assert.equal(x.el('approve').disabled,true);
 });
+
+
+for (const surface of ['inline', 'photo review']) {
+  test(surface + ' regenerates a short and edgy preview, and preserves the edit when the next pair fails', async () => {
+    const q = await queue();
+    const {ctx, document} = q;
+    const modal = surface === 'photo review';
+    const el = id => document.getElementById(id);
+    const captionId = modal ? 'mr-caption' : 'capText';
+    const noteId = modal ? 'mr-suggestion' : 'capSuggestion';
+    const candidateId = modal ? 'mr-new-caption' : 'capCandidate';
+    const grounded = 'Old Blown. Speed bumps can file a complaint.';
+    const catalogue = '"Old Blown" is painted on the fender and the turbo LS under the hood agrees. Wilwood, Summit, a Muscle Machine of the Year plaque, and slammed copper-and-cream paint. The flair is not accidental.';
+    const modelCalls = [];
+    const forward = ctx.fetch;
+    let alternate = grounded;
+    const facts = {subject:'Old Blown lettering on a slammed copper and cream GMC pickup.', visible:'Wilwood, Summit and a turbo LS.'};
+    Object.assign(q.post, {facts});
+    Object.assign(ctx.__test.selected(), {facts});
+    ctx.fetch = async (url, options) => {
+      if (!url.endsWith('/anthropic-proxy')) return forward(url, options);
+      modelCalls.push(JSON.parse(options.body));
+      const response = {caption:catalogue, alternate_caption:alternate, hashtags:tags};
+      return {ok:true,status:200,json:async()=>({content:[{type:'text',text:JSON.stringify(response)}]})};
+    };
+    if (modal) {
+      ctx.HTMLDialogElement = ctx.HTMLElement;
+      ctx.HTMLElement.prototype.showModal = function() { this.open = true; };
+      ctx.HTMLElement.prototype.close = function() { this.open = false; this.dispatchEvent(new ctx.Event('close')); };
+      ctx.__test.openMediaReview('fixture', 0);
+      await turn();
+    }
+    const generate = () => modal ? el('mr-regenerate').onclick() : q.act('regenerate-caption');
+    q.input(captionId, 'My own unfinished caption.');
+    q.input(noteId, 'short and edgy');
+    await generate();
+    assert.equal(el(candidateId)?.value, grounded + '\n\n' + tags.join(' '));
+    assert.equal(el(captionId).value, 'My own unfinished caption.');
+    assert.equal(Boolean(el(modal ? 'mr-remember' : 'capRemember').checked), false);
+    alternate = 'Built different. Enough said.';
+    await generate();
+    assert.equal(modal ? el('mr-candidate').hidden : !el(candidateId), true);
+    assert.match(el(modal ? 'mr-message' : 'capFeedbackStatus').textContent,/short|suggestion|style|parts|list|stock tagline|subject-specific/i);
+    assert.equal(el(noteId).value, 'short and edgy');
+    assert.equal(el(captionId).value, 'My own unfinished caption.');
+    assert.equal(modelCalls.length, 2);
+    assert.equal(q.post.caption_final, 'Machine original.');
+    assert.equal(q.post.status, 'pending');
+    if (modal) assert.equal(el('mr-approve').disabled, true);
+    assert.equal(q.calls.some(c=>/social_caption_feedback|caption_v2|decide|approve|setting|publish/.test(c.name)), false);
+  });
+}

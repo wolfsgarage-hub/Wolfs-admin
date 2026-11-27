@@ -87,3 +87,252 @@ test('editor metadata cannot substantiate a photo claim',async()=>{
   const facts={subject:'Milk truck',caption_voice_context:{sample_ids:[1952]},caption_final:'Four exhaust tips.'};
   await assert.rejects(photoDraft('A 1952 Divco.','Four exhaust tips.',facts),/photo notes/);
 });
+
+
+const illustratedTruck = {
+  ...post, id:'wgpost-test', kind:'car',
+  facts:{model:'GMC C15', paint:'slammed copper and cream', fender:'Old Blown lettering',
+         engine:'turbo LS', visible:'Wilwood, Summit and a Muscle Machine of the Year plaque.'}
+};
+const screenshotDraft = '"Old Blown" is painted on the fender and the turbo LS under the hood agrees. Wilwood, Summit, a Muscle Machine of the Year plaque, and slammed copper-and-cream paint. The flair is not accidental.';
+const subjectHook = 'Old Blown. Speed bumps can file a complaint.';
+const longerHook = 'Old Blown sits low enough to make a perfectly ordinary speed bump feel like an ambitious weekend project for the whole block.';
+const plateOfParts = 'Wilwood, Summit, turbo LS, copper paint, slammed stance.';
+const direction = (post_id, scope, note) => ({post_id,scope,note});
+
+function tryDirections({suggestion='', feedback=[], caption, alternate, hashtags=pkg.hashtags}) {
+  const requests = [];
+  const reads = [];
+  const result = cf.generate({
+    post:illustratedTruck, draft:'My owner-written caption.', suggestion,
+    rpc:async(name,args)=>{
+      assert.equal(name,'social_caption_context');
+      assert.equal(args.p_id,illustratedTruck.id);
+      reads.push(args.p_id);
+      return {...fixture(), feedback};
+    },
+    ask:async(system,user)=>{
+      requests.push({system,user});
+      return JSON.stringify({caption,alternate_caption:alternate,hashtags});
+    }
+  });
+  return {result,requests,reads};
+}
+
+test('short and edgy rejects the actual Old Blown inventory and offers the grounded alternate from one request',async()=>{
+  const suggestion = 'short and edgy. private-feedback-marker';
+  const {result,requests,reads} = tryDirections({suggestion,caption:screenshotDraft,alternate:subjectHook});
+  const {pkg:offered}=await result;
+  assert.equal(offered.caption,subjectHook);
+  assert.deepEqual(offered.hashtags,pkg.hashtags);
+  assert.equal(reads.length,1);
+  assert.equal(requests.length,1);
+  assert.match(requests[0].system,/18\s+words/i);
+  assert.match(requests[0].user,/private-feedback-marker/);
+  assert.doesNotMatch(requests[0].system,/private-feedback-marker/);
+});
+
+test('short and edgy rejects a compact inventory or stock tagline while allowing a subject-specific punch',async()=>{
+  for(const primary of [plateOfParts,'Built different. Enough said.']){
+    const {result,requests}=tryDirections({suggestion:'short and edgy',caption:primary,alternate:subjectHook});
+    assert.equal((await result).pkg.caption,subjectHook,primary);
+    assert.equal(requests.length,1);
+  }
+});
+
+test('short and edgy accepts an 18-word line, counts caption separately from five tags and keeps the existing tag gate',async()=>{
+  const max='Old Blown sits low enough to make a perfectly ordinary speed bump feel like an ambitious weekend project.';
+  assert.equal(max.split(/\s+/).length,18);
+  const run=async(caption,hashtags=pkg.hashtags)=>tryDirections({suggestion:'Short and edgy',caption,alternate:subjectHook,hashtags}).result;
+  assert.equal((await run(max)).pkg.caption,max);
+  assert.equal((await run(max.replace('weekend project','weekend welding project'))).pkg.caption,subjectHook);
+  assert.equal((await run('Old Blown squats. Driveway flinches. Concrete wins.')).pkg.caption,subjectHook);
+  await assert.rejects(run(subjectHook,['#C10','#c10','#a','#b','#c']),/hashtag/i);
+});
+
+test('short and edgy fails closed after one call if neither available draft fits',async()=>{
+  const original = JSON.stringify(illustratedTruck);
+  const {result,reads,requests}=tryDirections({suggestion:'SHORT AND EDGY',caption:screenshotDraft,alternate:plateOfParts});
+  await assert.rejects(result,/short|suggestion|style|parts|list/i);
+  assert.equal(requests.length,1);
+  assert.equal(reads.length,1);
+  assert.equal(JSON.stringify(illustratedTruck),original);
+});
+
+test('short and edgy on one post or all posts is applied at its saved scope and may be overridden for this draft',async()=>{
+  const id=illustratedTruck.id;
+  const global=direction('earlier','all','Keep captions short and edgy.');
+  const local=direction(id,'post','Give this one a longer caption.');
+  const wrongPost=direction('elsewhere','post','Keep it short and edgy.');
+  async function selected(suggestion,feedback){
+    const {result}=tryDirections({suggestion,feedback,caption:longerHook,alternate:subjectHook});
+    return (await result).pkg.caption;
+  }
+  assert.equal(await selected('',[global]),subjectHook);
+  assert.equal(await selected('',[direction(id,'post','Short and edgy')]),subjectHook);
+  assert.equal(await selected('',[wrongPost]),longerHook);
+  assert.equal(await selected('',[local,global]),longerHook);
+  assert.equal(await selected('Short and edgy',[local,global]),subjectHook);
+  assert.equal(await selected('Make this one longer.',[global]),longerHook);
+  assert.equal(await selected("Don't keep this one short.",[global]),longerHook);
+  assert.equal(await selected('Mention the short bed.',[]),longerHook);
+});
+
+const mediaBase = 'https://pcqoivjzcokgdtlvoona.supabase.co/storage/v1/object/public/social-media/';
+const copperFront = 'posts/wgpost-test/copper-front.jpg';
+const copperFender = 'posts/wgpost-test/copper-fender.jpg';
+const curatedTruck = {
+  ...illustratedTruck,
+  attachment_edit_revision:2,
+  media:[{path:copperFront}, {path:mediaBase + copperFender}],
+  story_media:{path:'posts/wgpost-test/story-with-lettering.jpg'},
+  caption_final:'The white FleetSide was a 1952 Chevy.',
+  facts:{
+    shoot_notes:'Blue Chevy and white FleetSide. A 1952 Chevy.',
+    original_media:['posts/wgpost-test/blue-chevy.jpg','posts/wgpost-test/white-fleetside.jpg'],
+    caption_final:'A 1952 Chevy.'
+  }
+};
+test('a curated feed uses only the two remaining truck photos for generation; detached shoot notes and old copy cannot support claims',async t=>{
+  const requests = [];
+  const reads = [];
+  const original = JSON.stringify(curatedTruck);
+  const photoHook = 'Copper fender. Speed bumps can file a complaint.';
+  t.mock.method(globalThis,'fetch',async (url, options)=>{
+    assert.ok(url.endsWith('/anthropic-proxy'));
+    requests.push(JSON.parse(options.body));
+    const reply = {caption:'A 1952 Chevy.',alternate_caption:photoHook,hashtags:pkg.hashtags};
+    return {ok:true,status:200,json:async()=>({content:[{type:'text',text:JSON.stringify(reply)}]})};
+  });
+  const generated = await cf.generate({
+    post:curatedTruck, draft:curatedTruck.caption_final, suggestion:'short and edgy',
+    rpc:async(name,args)=>{reads.push([name,args]);return {ok:true,samples:[],feedback:[]};},
+    ask:cf.ask
+  });
+  assert.deepEqual(reads,[['social_caption_context',{p_id:curatedTruck.id}]]);
+  assert.equal(requests.length,1);
+  const content = requests[0].messages[0].content;
+  assert.deepEqual(content.filter(b=>b.type==='image').map(b=>b.source),[
+    {type:'url',url:mediaBase + copperFront}, {type:'url',url:mediaBase + copperFender}
+  ]);
+  const payload = content.find(b=>b.type==='text').text;
+  const source = JSON.parse(payload.split('\nPOST DATA:\n')[1]);
+  assert.deepEqual(source.facts,{});
+  assert.doesNotMatch(payload,/Blue Chevy|blue-chevy\.jpg|white-fleetside\.jpg|story-with-lettering\.jpg/i);
+  assert.equal(generated.pkg.caption,photoHook);
+  assert.deepEqual(generated.pkg.hashtags,pkg.hashtags);
+  assert.equal(JSON.stringify(curatedTruck), original);
+});
+
+test('a curated weekend Story uses its current Story photo, and a curated feed with no eligible photo stops before inference',async()=>{
+  async function generateFor(post, send){
+    return cf.generate({post,rpc:async()=>({ok:true,samples:[],feedback:[]}),ask:send});
+  }
+  const storyImages = [];
+  await generateFor({...curatedTruck,kind:'weekend_story'},async(system, text, images)=>{
+    storyImages.push(...(images||[]));
+    return JSON.stringify({caption:'Copper fender. Good luck, driveway.',hashtags:pkg.hashtags});
+  });
+  assert.deepEqual(storyImages,[mediaBase + curatedTruck.story_media.path]);
+  let calls = 0;
+  await assert.rejects(generateFor({...curatedTruck,media:[]},async()=>{
+    calls++;
+    return JSON.stringify(pkg);
+  }),/photo|image|media|attachment/i);
+  assert.equal(calls,0);
+});
+
+const turboComparison = 'That turbo sits lower than the truck. Both are showing off.';
+const turboReply = 'Brown this clean deserves the hood up. The turbo agrees.';
+const providerTags = ['#GMCTruck','#SquareBody','#CustomTruck','#TurboV8','#TruckShow'];
+const visibleTags = ['#WolfsGarage','#CustomTruck','#Pickup','#CopperPaint','#LowTruck'];
+const curbHook = 'Copper fender, meet curb.';
+
+test('a curated caption rejects the real turbo comparison and unsupported engine specification from the live response',async()=>{
+  const attempt = (caption,alternate_caption,hashtags) => cf.generate({
+    post:curatedTruck, draft:"Turbo LS in this SquareBody. Wolf's Garage.", suggestion:'short and edgy',
+    rpc:async()=>({ok:true,samples:[],feedback:[]}),
+    ask:async()=>JSON.stringify({caption,alternate_caption,hashtags})
+  });
+  await assert.rejects(attempt(turboComparison,turboReply,providerTags));
+  assert.equal((await attempt(turboComparison,curbHook,visibleTags)).pkg.caption,curbHook);
+  await assert.rejects(attempt(curbHook,'Speed bumps lose this round.',providerTags));
+});
+
+test('a curated unrelated subject cannot borrow rare lettering or mechanical facts from the old caption',async()=>{
+  const prior = 'The Flathead V8 under Lucky Lark lettering.';
+  const post = {...curatedTruck,caption_final:prior,media:[{path:'posts/wgpost-test/current-wheel.jpg'}]};
+  const newAngle = 'That whitewall missed the memo about blending in.';
+  const tags = ['#WolfsGarage','#Whitewall','#ClassicCars','#Wheels','#CarDetails'];
+  for (const leftover of ['Lucky Lark still calls the shots.','That Flathead V8 does the talking.']){
+    const generated = await cf.generate({
+      post, draft:prior, suggestion:'short and edgy', rpc:async()=>({ok:true,samples:[],feedback:[]}),
+      ask:async()=>JSON.stringify({caption:leftover,alternate_caption:newAngle,hashtags:tags})
+    });
+    assert.equal(generated.pkg.caption,newAngle);
+  }
+});
+
+test('the generator specifies a prefixed hashtag array and returns five distinct tags outside both candidate captions',async()=>{
+  let prompt;
+  async function run(tags){
+    return cf.generate({post:illustratedTruck, suggestion:'short and edgy',
+      rpc:async()=>({ok:true,samples:[],feedback:[]}),
+      ask:async(system)=>{
+        prompt=system;
+        return JSON.stringify({caption:curbHook,alternate_caption:subjectHook,hashtags:tags});
+      }
+    });
+  }
+  assert.deepEqual((await run(visibleTags)).pkg,{caption:curbHook,hashtags:visibleTags});
+  assert.match(prompt,/#/);
+  for (const malformed of [visibleTags.slice(0,4), [...visibleTags.slice(0,4),'#pickup'], [...visibleTags.slice(0,4),'#Low Truck']]){
+    await assert.rejects(run(malformed),/hashtag|five|distinct/i);
+  }
+});
+
+const copperBay = 'That copper flake earned a turbocharged engine bay to match.';
+const stanceSlogan = 'Slammed to the pavement, hood up, no apologies.';
+const lowTruckTags = ['#GMCtruck','#squarebody','#bagged','#enginebay','#coppermetallic'];
+
+async function stanceDraft(caption, alternate_caption, hashtags, post=curatedTruck, extra={}) {
+  let requests = 0;
+  const result = await cf.generate({
+    post, suggestion:'short and edgy', rpc:async()=>({ok:true,samples:[],feedback:[]}),
+    ask:async()=>{
+      assert.equal(++requests,1);
+      return JSON.stringify({caption,alternate_caption,hashtags,...extra});
+    }
+  });
+  return result.pkg;
+}
+
+test('low stance in a curated photo cannot establish the specific suspension in the live hashtag array',async()=>{
+  for (const unsupported of ['#bagged', '#AirRide']) {
+    const tags = [...lowTruckTags];
+    tags[2] = unsupported;
+    await assert.rejects(stanceDraft(copperBay,stanceSlogan,tags));
+  }
+  const documented = {...illustratedTruck,facts:{...illustratedTruck.facts,suspension:'Bagged, verified air ride.'}};
+  assert.deepEqual((await stanceDraft(curbHook,subjectHook,lowTruckTags,documented)).hashtags,lowTruckTags);
+});
+
+test('the live no-apologies closer loses to a pointed draft about the truck',async()=>{
+  for (const stock of [stanceSlogan,'Copper paint. No apologies.']){
+    assert.equal((await stanceDraft(stock,curbHook,visibleTags)).caption,curbHook);
+  }
+});
+
+test('curated reserve tags replace only unsupported specifications, preserving the other four positions and validation',async()=>{
+  const withReserve = (tags,reserve_hashtags) => stanceDraft(curbHook,subjectHook,tags,curatedTruck,{reserve_hashtags});
+  const expected = [...lowTruckTags];
+  expected[2] = '#LoweredTruck';
+  assert.deepEqual((await withReserve(lowTruckTags,['#LoweredTruck','#CustomTruck'])).hashtags,expected);
+  assert.deepEqual((await withReserve(expected,['#CustomTruck'])).hashtags,expected);
+  for (const unusable of [['#SQUAREBODY'],['#AirRide'],['#Two Words'],[]]){
+    await assert.rejects(withReserve(lowTruckTags,unusable));
+  }
+  for (const invalidMain of [lowTruckTags.slice(0,4),[...lowTruckTags.slice(0,4),'#gmctruck'],[...lowTruckTags.slice(0,4),'#bad tag']]){
+    await assert.rejects(withReserve(invalidMain,['#CopperMetallic','#CustomTruck']));
+  }
+});
