@@ -385,3 +385,115 @@ for (const surface of ['inline', 'photo review']) {
     assert.equal(q.calls.some(c=>/social_caption_feedback|caption_v2|decide|approve|setting|publish/.test(c.name)), false);
   });
 }
+
+async function fullyViewedCaptionReview() {
+  const x = await queueRemoval();
+  // End on the second feed photo, with both feeds and the separate Story viewed.
+  for (const action of ['prev', 'next', 'next', 'prev']) {
+    await x.act(action);
+    await x.markVisible();
+  }
+  assert.match(x.el('media-status').textContent, /Photo 2 of 2.*3 of 3 viewed/i);
+  return x;
+}
+
+function mockCaptionSave(x, onWrite) {
+  const {ctx} = x.q, forward = ctx.fetch, writes = [];
+  ctx.fetch = async (url, options) => {
+    if (!url.endsWith('/social_post_caption_v2')) return forward(url, options);
+    const body = JSON.parse(options.body);
+    writes.push(body);
+    assert.equal(body.p_expected.caption_final, x.cloud.caption_final);
+    if (onWrite) await onWrite(writes.length);
+    Object.assign(x.cloud, {caption_final:body.p_text, caption_author:body.p_author, hashtags:body.p_hashtags});
+    return {ok:true,status:200,json:async()=>({ok:true,voice_sample_id:body.p_author === 'john' ? 42 : null})};
+  };
+  return writes;
+}
+
+test('photo review offers Save Caption beside the approval warning and verifies the owner edit before enabling confirmation', async () => {
+  const x = await fullyViewedCaptionReview();
+  const el = x.el;
+  x.q.input('mr-suggestion', 'gritty');
+  assert.equal(el('confirm').disabled, false);
+  const save = el('save-changes');
+  assert.ok(save, 'the review warning needs its own Save Caption action');
+  assert.match(save.textContent, /save caption/i);
+  assert.equal(save.hidden, true, 'a suggestion alone is not an edited caption');
+  el('confirm').checked = true;
+  el('confirm').dispatchEvent(new x.q.ctx.Event('change'));
+  x.q.input('mr-caption','That fender already met the pavement.');
+  assert.equal(el('confirm').checked,false);
+  assert.equal(el('confirm').disabled,true);
+  assert.equal(el('approve').disabled,true);
+  assert.equal(save.hidden,false);
+  assert.equal(save.disabled,false);
+  const region = el('message').parentElement;
+  const actions = [...region.querySelectorAll('button, [role="status"], #mr-confirm')];
+  assert.ok(actions.indexOf(el('message')) < actions.indexOf(save) && actions.indexOf(save) < actions.indexOf(el('confirm')),
+    'place the save action between the status and the review confirmation');
+  let releaseWrite;
+  const hold = new Promise(resolve=>{releaseWrite=resolve;});
+  const writes = mockCaptionSave(x, ()=>hold);
+  const pending = save.onclick();
+  await turn();
+  assert.equal(save.disabled,true);
+  assert.equal(el('save').disabled,true);
+  await el('save').onclick();
+  assert.equal(writes.length,1, 'overlapping save controls must share one in-flight write');
+  releaseWrite();
+  await pending;
+  assert.equal(writes[0].p_author,'john');
+  assert.equal(x.cloud.caption_final,'That fender already met the pavement.');
+  assert.equal(x.cloud.status,'pending');
+  assert.equal(save.hidden,true);
+  assert.equal(el('suggestion').value,'gritty');
+  assert.equal(el('confirm').disabled,false);
+  assert.equal(el('confirm').checked,false);
+  assert.equal(el('approve').disabled,true);
+  el('confirm').checked = true;
+  el('confirm').dispatchEvent(new x.q.ctx.Event('change'));
+  assert.equal(el('approve').disabled,false);
+  assert.deepEqual(x.mutations,[]);
+});
+
+test('saving a generated draft at the warning supports retry and keeps its machine attribution', async () => {
+  const x = await fullyViewedCaptionReview();
+  x.q.input('mr-suggestion','gritty');
+  await x.act('regenerate');
+  assert.equal(x.el('candidate').hidden,false);
+  await x.act('use-draft');
+  assert.equal(x.el('caption').value,pkg.caption);
+  const save = x.el('save-changes');
+  assert.ok(save && !save.hidden && !save.disabled, 'Use This Draft should offer a local save action');
+  const writes = mockCaptionSave(x, n=>{if(n===1) throw Error('Fixture save unavailable');});
+  await save.onclick();
+  assert.match(x.el('message').textContent,/unavailable/i);
+  assert.equal(save.hidden,false);
+  assert.equal(save.disabled,false);
+  assert.equal(x.el('caption').value,pkg.caption);
+  assert.equal(x.el('suggestion').value,'gritty');
+  assert.equal(x.el('confirm').disabled,true);
+  assert.equal(x.el('approve').disabled,true);
+  assert.equal(x.cloud.caption_final,'Machine original.');
+  await save.onclick();
+  assert.deepEqual(writes.map(w=>w.p_author),['machine','machine']);
+  assert.deepEqual(x.cloud.hashtags,tags);
+  assert.equal(x.cloud.caption_final,pkg.caption);
+  assert.equal(x.cloud.status,'pending');
+  assert.equal(save.hidden,true);
+  assert.equal(x.el('confirm').checked,false);
+  assert.equal(x.el('approve').disabled,true);
+  assert.deepEqual(x.mutations,[]);
+});
+
+test('opening photo review with an existing caption edit exposes the same inline save action immediately', async () => {
+  const x = await queueRemoval();
+  await x.act('close');
+  x.q.input('capText','A caption started in the queue.');
+  x.q.ctx.__test.openMediaReview('fixture', 0);
+  assert.equal(x.el('caption').value,'A caption started in the queue.');
+  assert.ok(x.el('save-changes') && !x.el('save-changes').hidden && !x.el('save-changes').disabled);
+  assert.equal(x.el('approve').disabled,true);
+  assert.deepEqual(x.mutations,[]);
+});

@@ -1,4 +1,4 @@
-/* WG Social Queue media review v1.7.0. No approval on open, load or navigation. */
+/* WG Social Queue media review v1.7.1. No approval on open, load or navigation. */
 (function (root) {
   'use strict';
   var active = null;
@@ -29,10 +29,18 @@
     dialog.innerHTML='<div class="mr-header"><div><h2 id="mr-title">REVIEW THIS POST</h2><p id="mr-post"></p></div><button type="button" id="mr-close" class="act">CLOSE</button></div>'+
       '<div class="mr-body"><section class="mr-gallery" aria-label="Actual post media"><div id="mr-stage" class="mr-stage"></div><div class="mr-media-tools"><button type="button" class="act" id="mr-prev">PREVIOUS</button><span id="mr-count"></span><button type="button" class="act" id="mr-next">NEXT</button><button type="button" class="act" id="mr-enlarge">FULL PHOTO</button></div><p id="mr-media-status" role="status"></p></section>'+
       '<section class="mr-copy" aria-label="Caption and approval"><label for="mr-caption">CAPTION</label><textarea id="mr-caption" spellcheck="true"></textarea><label for="mr-tags">HASHTAGS</label><input id="mr-tags" type="text"><div class="btns"><button type="button" class="act" id="mr-save">SAVE CAPTION</button></div><p class="hint">Saving edits this draft only. It does not approve or publish it.</p><p id="mr-message" role="status" aria-live="polite"></p><label class="mr-confirm"><input type="checkbox" id="mr-confirm"> I have reviewed the pictures and this caption.</label><button type="button" class="act primary" id="mr-approve" disabled>APPROVE THIS POST</button><p class="hint">Approval puts this post in the existing publishing line. Opening this screen does not change publishing settings.</p></section></div>';
+    var approvalSave;
     if(opts.regenerate){
       var controlsHost=dialog.querySelector('.mr-copy'),controlsBox=document.createElement('div');
       controlsBox.innerHTML='<label for="mr-suggestion">WHAT SHOULD CHANGE?</label><textarea id="mr-suggestion" maxlength="1000"></textarea><label><input id="mr-remember" type="checkbox"> Apply to future captions too</label><div class="btns"><button type="button" class="act" id="mr-feedback-save">SAVE SUGGESTION</button><button type="button" class="act" id="mr-regenerate">REGENERATE CAPTION</button></div><div id="mr-candidate" hidden><label for="mr-new-caption">NEW DRAFT</label><textarea id="mr-new-caption" readonly></textarea><button type="button" class="act" id="mr-use-draft">USE THIS DRAFT</button></div>';
       controlsHost.insertBefore(controlsBox,dialog.querySelector('#mr-message'));
+      approvalSave=document.createElement('button');
+      approvalSave.id='mr-save-changes';
+      approvalSave.type='button';
+      approvalSave.className='act';
+      approvalSave.textContent='Save Caption';
+      approvalSave.hidden=true;
+      dialog.querySelector('#mr-message').after(approvalSave);
       dialog.querySelector('#mr-suggestion').value=opts.suggestion||'';
       dialog.querySelector('#mr-remember').checked=opts.scope==='all';
     }
@@ -65,9 +73,15 @@
       el('mr-review-story').hidden=held||!showStory||!post.story_media;
 
       el('mr-prev').disabled=held||index<=0;el('mr-next').disabled=held||index>=items.length-1;
-      el('mr-save').disabled=held||!pending||!dirty();el('mr-caption').readOnly=busy||!pending;el('mr-tags').readOnly=busy||!pending;
-      el('mr-confirm').disabled=held||!pending||!all||dirty();
-      el('mr-approve').disabled=held||!pending||!all||dirty()||!el('mr-confirm').checked||!draft().caption;
+      var unsaved=dirty();
+      el('mr-save').disabled=held||!pending||!unsaved;
+      if(approvalSave){
+        approvalSave.hidden=!pending||!unsaved;
+        approvalSave.disabled=el('mr-save').disabled;
+      }
+      el('mr-caption').readOnly=busy||!pending;el('mr-tags').readOnly=busy||!pending;
+      el('mr-confirm').disabled=held||!pending||!all||unsaved;
+      el('mr-approve').disabled=held||!pending||!all||unsaved||!el('mr-confirm').checked||!draft().caption;
       if(opts.regenerate){['mr-feedback-save','mr-regenerate','mr-use-draft','mr-suggestion','mr-remember'].forEach(function(id){el(id).disabled=held||!pending;});}
       el('mr-close').disabled=busy;el('mr-enlarge').disabled=busy||!items.length;
       el('mr-count').textContent=items.length?(index+1)+' / '+items.length:'0 / 0';
@@ -200,12 +214,27 @@
     el('mr-confirm').addEventListener('change',controls);
     el('mr-prev').onclick=function(){if(index>0&&!busy&&!operation){index--;draw();}};el('mr-next').onclick=function(){if(index<items.length-1&&!busy&&!operation){index++;draw();}};
     el('mr-enlarge').onclick=function(){var on=dialog.classList.toggle('mr-expanded');this.textContent=on?'PHOTO + CAPTION':'FULL PHOTO';};
-    el('mr-save').onclick=async function(){if(busy||operation||post.status!=='pending'||!dirty())return;busy=true;controls();note('Saving this caption...');try{var d=draft(),updated=await opts.save(clone(post),d);post=clone(updated);savedCaption=d.caption;savedTags=d.hashtags;note('Caption saved. Review it with the pictures before approving.');}catch(e){note(e.message||'Save failed. Your edits are still here.');}finally{busy=false;unconfirm();}};
+    async function saveCaption(){
+      if(busy||operation||post.status!=='pending'||!dirty())return;
+      busy=true;controls();note('Saving this caption...');
+      try{
+        var d=draft(),updated=await opts.save(clone(post),d);
+        post=clone(updated);savedCaption=d.caption;savedTags=d.hashtags;
+        note('Caption saved. Review it with the pictures before approving.');
+      }catch(e){
+        note(e.message||'Save failed. Your edits are still here.');
+      }finally{
+        busy=false;unconfirm();
+      }
+    }
+    el('mr-save').onclick=saveCaption;
+    if(approvalSave)approvalSave.onclick=saveCaption;
     el('mr-approve').onclick=async function(){if(this.disabled||busy||operation||post.status!=='pending'||!requiredMedia(post)||!items.length||seen.size!==items.length||!loaded||dirty()||!el('mr-confirm').checked)return;busy=true;controls();note('Checking the current post before approval...');try{var updated=await opts.approve(clone(post),draft());post=clone(updated);note('Approved. Publishing settings were not changed.');el('mr-post').textContent=post.id+' | '+post.status;}catch(e){note(e.message||'Approval could not be verified. Check the queue before retrying.');}finally{busy=false;unconfirm();}};
     dialog.addEventListener('cancel',function(e){if(busy)e.preventDefault();});
     dialog.addEventListener('close',function(){var d=draft();cleanup();if(opts.onClose)opts.onClose(d,dirty());dialog.remove();if(active===dialog)active=null;});
     el('mr-close').onclick=function(){if(!busy)dialog.close();};
     dialog.showModal();draw();
+    if(post.status==='pending'&&dirty())changed();
     if (opts.regenerate && opts.loadSuggestion) {
       opts.loadSuggestion().then(function(f) {
         if (active !== dialog || !dialog.open) return;
@@ -218,5 +247,5 @@
       });
     }
   }
-  root.SQMediaReview={version:'1.7.0',open:open,snapshot:snapshot,signature:signature,matchesAttachments:matchesAttachments,mediaList:mediaList,isVideo:isVideo};
+  root.SQMediaReview={version:'1.7.1',open:open,snapshot:snapshot,signature:signature,matchesAttachments:matchesAttachments,mediaList:mediaList,isVideo:isVideo};
 })(window);
