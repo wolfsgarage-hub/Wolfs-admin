@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>Caption Studio · Wolf's Garage</title>
+  <link rel="icon" href="data:,"><link rel="stylesheet" href="/studio.css">
+</head><body>
+<header><div class="topbar"><strong>WOLF'S GARAGE</strong><nav aria-label="Preview"><a href="/" aria-current="page">Studio</a><a href="/social-queue.html">Review queue</a></nav></div></header>
+<main id="panel-studio">
+  <div class="heading"><p>Admin Studio / Preview</p><h1>Caption studio</h1><div>Synthetic photos and simulated OpenAI responses. Drafts stay in this page.</div></div>
+  <div id="studio-form">
+    <section class="compose"><div class="section-head"><h2>Build a post</h2></div>
+      <div class="composer-grid"><div class="photo-pane">
+        <img id="fixture-image" src="/fixtures/truck.png" alt="Synthetic pickup illustration">
+        <label for="studio-fixture">Sample photo</label>
+        <select id="studio-fixture"><option value="truck">Pickup profile</option><option value="wheel">Wheel detail</option><option value="pinstripe">Pinstripe detail</option></select>
+      </div><div class="controls">
+        <label for="studio-topic">What are you posting about?</label>
+        <textarea id="studio-topic" rows="3" maxlength="2000">A pickup profile for the Wolf's Garage community.</textarea>
+        <details class="options"><summary>Goal, format and scenes</summary>
+          <fieldset><legend>Goal</legend><div id="studio-goal-chips" class="studio-chips"></div></fieldset>
+          <fieldset><legend>Format</legend><div id="studio-format-chips" class="studio-chips"></div></fieldset>
+          <fieldset><legend>Scenes</legend><div id="studio-scene-chips" class="studio-chips"></div></fieldset>
+        </details>
+        <button type="button" id="studio-generate" class="btn btn-primary" disabled>Generate package</button>
+        <p id="studio-request-status" role="status" aria-live="polite"></p>
+      </div></div>
+      <div id="studio-package-out"></div>
+    </section>
+  </div>
+  <section id="ig-batch"><div class="section-head"><h2>Batch captions</h2></div><p>Choose sample photos to make one draft per image.</p>
+    <fieldset id="batch-choices"><legend class="visually-hidden">Batch sample photos</legend></fieldset>
+    <label class="confirm"><input id="ig-batch-rights" type="checkbox">Use these sample photos for this batch.</label>
+    <div class="actions"><button type="button" id="ig-batch-start" class="btn btn-primary" disabled>Generate batch captions</button>
+      <button type="button" id="ig-batch-stop" class="btn btn-ghost" disabled>Stop after current photo</button></div>
+    <p id="ig-workflow-status" role="status" aria-live="polite"></p><div id="batch-results"></div>
+  </section>
+</main><script src="/studio.js" defer></script></body></html>

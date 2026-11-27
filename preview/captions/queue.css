@@ -1,0 +1,21 @@
+:root{--bg:#0a0a0a;--panel:#151515;--panel-2:#1c1c1c;--bone:#f5f1e8;--bone-dim:#c0baaf;--red:#cc0000;--copper:#c8922a;--border:#4a443b;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--bone);font:16px/1.5 'Work Sans',Arial,sans-serif;margin:0}
+header,main{max-width:1024px;margin:auto;padding:18px clamp(16px,4vw,36px)}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid var(--red)}
+header a,summary{color:var(--copper)}
+header span{font-weight:700}h1{margin:6px 0 0;font-family:'Oswald','Arial Narrow',sans-serif;line-height:1.1}
+.preview-note,.hint{color:var(--bone-dim);font-size:.86rem}
+.columns{display:grid;grid-template-columns:minmax(160px,1fr) minmax(0,1.45fr);align-items:start;gap:clamp(12px,3vw,28px)}
+figure,.detail{margin:0;padding:clamp(13px,2vw,22px);border:1px solid var(--border);background:var(--panel)}
+figure{border-top:3px solid var(--red)}figure img{width:100%;height:auto;display:block;background:#0a0a0a}figcaption{display:grid;gap:2px;margin:12px 0;font-weight:700}figcaption span{font-size:.82rem;font-weight:400;color:var(--bone-dim)}
+.field{margin-bottom:16px}.field>label:first-child,.field>label[for]{display:block;font-weight:700;margin-bottom:5px}
+textarea,input[type=text]{width:100%;padding:10px;color:var(--bone);background:var(--bg);border:1px solid var(--border);border-radius:3px;font:inherit}textarea{resize:vertical;min-height:78px}
+button.act{padding:9px 14px;border:1px solid var(--border);background:var(--panel-2);color:var(--bone);border-radius:3px;font:600 .8rem/1.35 'Oswald',Arial,sans-serif;cursor:pointer}
+button.act:hover:not(:disabled){border-color:var(--bone)}button.act:disabled{opacity:.55;cursor:default}button.act.primary{background:var(--red);border-color:var(--red)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.field+details,details+details{margin:12px 0}summary{cursor:pointer}textarea[readonly]{border-color:var(--copper)}
+#capFeedbackStatus,#queue-status{font-weight:600}.hint{margin:5px 0}.hint.bad{color:#ffb298}
+:focus-visible{outline:2px solid var(--bone);outline-offset:3px}
+#mr-remove,.mr-remove-panel,.mr-confirm,#mr-approve,#mr-approve+.hint{display:none!important}
+@media(max-width:680px){.columns{grid-template-columns:1fr}figure img{max-height:210px;object-fit:contain}}
