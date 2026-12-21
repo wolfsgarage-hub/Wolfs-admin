@@ -35,3 +35,5 @@
 .mr-remove-panel p:not(:empty){margin:2px 0 5px}
 #mr-remove-prompt{border:1px solid var(--border);padding:5px 8px}
 #mr-remove,#mr-remove-confirm{color:var(--bone)}
+
+.mr-media-warning{border-left:3px solid var(--red);padding:9px 12px;font-size:.88rem;line-height:1.45;overflow-wrap:anywhere}

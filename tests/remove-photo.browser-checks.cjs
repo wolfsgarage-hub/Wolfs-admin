@@ -42,8 +42,8 @@ module.exports = async function testRemoval({context, page, base, calls, getPost
   try {
     const post=getPost();
     const samePath='data/demo/car/slide-1.jpg';
-    post.media=[{path:samePath,marker:'keep first'},{path:samePath,marker:'remove second'}, {path:'data/demo/car/slide-2.jpg'}];
-    post.story_media={path:samePath,marker:'independent story'};
+    post.media=[{path:samePath,source_id:'fixture-first',marker:'keep first'},{path:samePath,source_id:'fixture-first',marker:'remove second'}, {path:'data/demo/car/slide-2.jpg',source_id:'fixture-second'}];
+    post.story_media={path:samePath,source_id:'fixture-first',marker:'independent story'};
     post.status='pending';
     post.line_order=2;
     const decoy={...clone(post),id:'first-card-do-not-edit',line_order:1,caption_final:'First card, different post.'};
@@ -58,8 +58,9 @@ module.exports = async function testRemoval({context, page, base, calls, getPost
     await page.unroute(lineEndpoint,cards);
     await decoded();
     while(await modal('next').isEnabled()) {await modal('next').tap();await decoded();}
-    await modal('confirm').check();
-    assert.ok(await modal('approve').isEnabled());
+    assert.ok(await modal('confirm').isDisabled());
+    assert.ok(await modal('approve').isDisabled());
+    assert.match(await modal('media-warning').innerText(),/2 repeated attachments/);
     await modal('prev').tap();await decoded();
     await modal('prev').tap();await decoded();
     await modal('remove').tap();
@@ -74,12 +75,12 @@ module.exports = async function testRemoval({context, page, base, calls, getPost
     assert.equal(writes[0].p_kind,'feed');
     assert.equal(writes[0].p_index,1);
     assert.deepEqual(post.media.map(m=>m.marker),['keep first',undefined]);
-    assert.deepEqual(post.story_media,{path:samePath,marker:'independent story'});
+    assert.deepEqual(post.story_media,{path:samePath,source_id:'fixture-first',marker:'independent story'});
     assert.match(await modal('media-status').innerText(),/1 of 3 viewed/);
     assert.equal(await modal('confirm').isChecked(),false);
     assert.equal(await modal('confirm').isDisabled(),true);
     assert.equal(await modal('approve').isDisabled(),true);
-    pass('touch removal confirms the selected feed slot, keeps matching feed and Story files, and resets photo review');
+    pass('duplicate feed and Story cannot approve; touch removal changes only the selected slot and resets photo review');
 
     await modal('caption').fill('Private unsaved wording.');
     await modal('suggestion').fill('Keep it short.');
@@ -99,7 +100,7 @@ module.exports = async function testRemoval({context, page, base, calls, getPost
     await modal('close').click();
 
     // A separately authenticated browser tab shares only disposable fixture media.
-    post.media=[{path:samePath}];post.story_media={path:samePath};
+    post.media=[{path:samePath,source_id:'fixture-first'}];post.story_media={path:samePath,source_id:'fixture-first'};
     const paired=await context.newPage();
     try {
       await paired.addInitScript(({device,receipt})=>{

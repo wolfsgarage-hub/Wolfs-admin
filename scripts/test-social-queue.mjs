@@ -13,14 +13,15 @@ const html = readFileSync(htmlPath, 'utf8');
 const m = html.match(/<script id="sq-logic">([\s\S]*?)<\/script>/);
 if (!m) throw new Error('social-queue.html: <script id="sq-logic"> block not found');
 const win = {};
+new Function('window',readFileSync(path.join(here,'social-media-policy-v1.js'),'utf8'))(win);
 new Function('window', m[1])(win);
 const SQ = win.SQ;
 
 const P = (id, status, line_order, pinned_date) => ({ id, status, line_order, pinned_date: pinned_date || null });
 
-test('SQ exists with VERSION 1.7.0 (SQ_VERSION on window, mirrored on SQ)', () => {
+test('SQ exists with VERSION 1.8.0 (SQ_VERSION on window, mirrored on SQ)', () => {
   assert.ok(SQ, 'window.SQ missing');
-  assert.equal(win.SQ_VERSION, '1.7.0');
+  assert.equal(win.SQ_VERSION, '1.8.0');
   assert.equal(SQ.VERSION, win.SQ_VERSION);
   assert.equal(SQ.BUCKET_URL, 'https://pcqoivjzcokgdtlvoona.supabase.co/storage/v1/object/public/social-media/');
   assert.deepEqual(SQ.WEEKDAYS, ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
@@ -202,15 +203,31 @@ test('tagsAfterHandle adds user tags, collab only when collab_ok, location for v
 });
 
 test('storyRestore and mediaWithSlide', () => {
-  const withSlides = { id: 'sp-1', media: [{ path: 'posts/sp-1/slide-1.jpg' }] };
-  assert.deepEqual(SQ.storyRestore(withSlides, {}), { path: 'posts/sp-1/story.jpg', w: 1080, h: 1920 });
-  assert.deepEqual(SQ.storyRestore({ id: 'sp-1' }, { 'sp-1': { path: 'x.jpg', w: 1080, h: 1920 } }), { path: 'x.jpg', w: 1080, h: 1920 });
+  const withSlides = { id: 'sp-1', media: [{ path: 'posts/sp-1/slide-1.jpg',source_id:'one.jpg' }] };
+  assert.equal(SQ.storyRestore(withSlides, {}), null);
+  assert.equal(SQ.storyRestore({ id: 'sp-1' }, { 'sp-1': { path: 'x.jpg', w: 1080, h: 1920 } }),null);
   assert.equal(SQ.storyRestore({ id: 'sp-1' }, {}), null);                 // no slides, no stash: nothing to restore
   assert.equal(SQ.storyRestore({ id: 'sp-1', media: [] }, null), null);
-  const media = [{ path: 'a.jpg', edit_tier: 'darkroom' }, { path: 'b.jpg', edit_tier: 'cleanup' }];
-  const out = SQ.mediaWithSlide(media, 1, 'posts/sp-1/slide-2-manual.jpg');
-  assert.deepEqual(out[1], { path: 'posts/sp-1/slide-2-manual.jpg', edit_tier: 'epic', manual: true });
+  const story={path:'distinct.jpg',source_id:'two.jpg'};
+  assert.deepEqual(SQ.storyRestore(withSlides,{'sp-1':{asset:story,afterRevision:0}}),story);
+  assert.equal(SQ.storyRestore(withSlides,{'sp-1':{asset:story,afterRevision:1}}),null);
+  assert.equal(SQ.storyRestore(withSlides,{'sp-1':{asset:{path:'crop.jpg',source_id:'one.jpg'},afterRevision:0}}),null);
+  assert.equal(SQ.storyRestore(withSlides,{'sp-1':{asset:{path:'unknown.jpg'},afterRevision:0}}),null);
+  const media = [{ path: 'a.jpg', edit_tier: 'darkroom' }, { path: 'b.jpg', source_id:'old.jpg',sha256:'old',crop:{x:1},w:1080,h:1080,edit_tier: 'cleanup' }];
+  const asset={source_id:'upload:new',source_sha256:'new',sha256:'new',w:1200,h:800,fit:'original'};
+  const out = SQ.mediaWithSlide(media, 1, 'posts/sp-1/slide-2-manual.jpg',asset);
+  assert.deepEqual(out[1], {...asset,path: 'posts/sp-1/slide-2-manual.jpg', edit_tier: 'epic', manual: true });
   assert.deepEqual(out[0], media[0]); assert.equal(media[1].path, 'b.jpg');
+});
+
+test('media writes validate the effective attachments with the existing null-means-leave RPC contract', () => {
+  const post={id:'p',media:[{path:'feed.jpg',source_id:'one'}],story_media:{path:'story.jpg',source_id:'two'}};
+  assert.deepEqual(SQ.proposedMedia(post,{p_media:null,p_story:null}),post);
+  assert.equal(SQ.proposedMedia(post,{p_clear_story:true}).story_media,null);
+  const repeated=SQ.proposedMedia(post,{p_story:{path:'crop.jpg',source_id:'one'}});
+  assert.throws(()=>SQ.assertUniqueMedia(repeated),/same|repeat|duplicate/i);
+  assert.doesNotThrow(()=>SQ.assertUniqueMedia(post));
+  assert.deepEqual(post.story_media,{path:'story.jpg',source_id:'two'});
 });
 
 test('handleFromRow validates and normalises a handle row', () => {

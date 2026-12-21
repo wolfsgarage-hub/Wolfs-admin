@@ -1,4 +1,4 @@
-/* WG Social Queue media review v1.7.1. No approval on open, load or navigation. */
+/* WG Social Queue media review v1.8.0. No approval on open, load or navigation. */
 (function (root) {
   'use strict';
   var active = null;
@@ -28,7 +28,7 @@
     var dialog=document.createElement('dialog');dialog.id='wg-media-review';dialog.className='mr-dialog';dialog.setAttribute('aria-labelledby','mr-title');
     dialog.innerHTML='<div class="mr-header"><div><h2 id="mr-title">REVIEW THIS POST</h2><p id="mr-post"></p></div><button type="button" id="mr-close" class="act">CLOSE</button></div>'+
       '<div class="mr-body"><section class="mr-gallery" aria-label="Actual post media"><div id="mr-stage" class="mr-stage"></div><div class="mr-media-tools"><button type="button" class="act" id="mr-prev">PREVIOUS</button><span id="mr-count"></span><button type="button" class="act" id="mr-next">NEXT</button><button type="button" class="act" id="mr-enlarge">FULL PHOTO</button></div><p id="mr-media-status" role="status"></p></section>'+
-      '<section class="mr-copy" aria-label="Caption and approval"><label for="mr-caption">CAPTION</label><textarea id="mr-caption" spellcheck="true"></textarea><label for="mr-tags">HASHTAGS</label><input id="mr-tags" type="text"><div class="btns"><button type="button" class="act" id="mr-save">SAVE CAPTION</button></div><p class="hint">Saving edits this draft only. It does not approve or publish it.</p><p id="mr-message" role="status" aria-live="polite"></p><label class="mr-confirm"><input type="checkbox" id="mr-confirm"> I have reviewed the pictures and this caption.</label><button type="button" class="act primary" id="mr-approve" disabled>APPROVE THIS POST</button><p class="hint">Approval puts this post in the existing publishing line. Opening this screen does not change publishing settings.</p></section></div>';
+      '<section class="mr-copy" aria-label="Caption and approval"><label for="mr-caption">CAPTION</label><textarea id="mr-caption" spellcheck="true"></textarea><label for="mr-tags">HASHTAGS</label><input id="mr-tags" type="text"><div class="btns"><button type="button" class="act" id="mr-save">SAVE CAPTION</button></div><p class="hint">Saving edits this draft only. It does not approve or publish it.</p><p id="mr-media-warning" class="mr-media-warning" role="status" aria-live="polite" hidden></p><p id="mr-message" role="status" aria-live="polite"></p><label class="mr-confirm"><input type="checkbox" id="mr-confirm"> I have reviewed the pictures and this caption.</label><button type="button" class="act primary" id="mr-approve" disabled>APPROVE THIS POST</button><p class="hint">Approval puts this post in the existing publishing line. Opening this screen does not change publishing settings.</p></section></div>';
     var approvalSave;
     if(opts.regenerate){
       var controlsHost=dialog.querySelector('.mr-copy'),controlsBox=document.createElement('div');
@@ -61,8 +61,13 @@
     function dirty(){var d=draft();return d.caption!==savedCaption.trim() || d.hashtags!==savedTags.trim();}
     function note(text){el('mr-message').textContent=text;}
     function requiredMedia(p){return !!(root.WGIG && root.WGIG.hasRequiredMedia && root.WGIG.hasRequiredMedia(p));}
+    function mediaPolicy(p){return root.SQMediaPolicy ? root.SQMediaPolicy.inspect(p) : {ok:false,message:'Photo duplicate check did not load. Reload this page before approving.'};}
     function controls(){
-      var pending=post.status==='pending',all=requiredMedia(post) && seen.size===items.length&&loaded;
+      var policy=mediaPolicy(post);
+      el('mr-media-warning').hidden=policy.ok;
+      el('mr-media-warning').textContent=policy.message;
+      if(!policy.ok)el('mr-confirm').checked=false;
+      var pending=post.status==='pending',all=policy.ok && requiredMedia(post) && seen.size===items.length&&loaded;
       var held=busy||!!operation;
       el('mr-remove').disabled=held||!pending||!items.length||!opts.removeMedia||!root.WGIG||!root.WGIG.hasRequiredMedia;
       el('mr-remove').title=opts.removeMedia?'':'Preview only. Attachments cannot be changed here.';
@@ -229,7 +234,7 @@
     }
     el('mr-save').onclick=saveCaption;
     if(approvalSave)approvalSave.onclick=saveCaption;
-    el('mr-approve').onclick=async function(){if(this.disabled||busy||operation||post.status!=='pending'||!requiredMedia(post)||!items.length||seen.size!==items.length||!loaded||dirty()||!el('mr-confirm').checked)return;busy=true;controls();note('Checking the current post before approval...');try{var updated=await opts.approve(clone(post),draft());post=clone(updated);note('Approved. Publishing settings were not changed.');el('mr-post').textContent=post.id+' | '+post.status;}catch(e){note(e.message||'Approval could not be verified. Check the queue before retrying.');}finally{busy=false;unconfirm();}};
+    el('mr-approve').onclick=async function(){if(this.disabled||busy||operation||post.status!=='pending'||!mediaPolicy(post).ok||!requiredMedia(post)||!items.length||seen.size!==items.length||!loaded||dirty()||!el('mr-confirm').checked)return;busy=true;controls();note('Checking the current post before approval...');try{var updated=await opts.approve(clone(post),draft());post=clone(updated);note('Approved. Publishing settings were not changed.');el('mr-post').textContent=post.id+' | '+post.status;}catch(e){note(e.message||'Approval could not be verified. Check the queue before retrying.');}finally{busy=false;unconfirm();}};
     dialog.addEventListener('cancel',function(e){if(busy)e.preventDefault();});
     dialog.addEventListener('close',function(){var d=draft();cleanup();if(opts.onClose)opts.onClose(d,dirty());dialog.remove();if(active===dialog)active=null;});
     el('mr-close').onclick=function(){if(!busy)dialog.close();};
@@ -247,5 +252,5 @@
       });
     }
   }
-  root.SQMediaReview={version:'1.7.1',open:open,snapshot:snapshot,signature:signature,matchesAttachments:matchesAttachments,mediaList:mediaList,isVideo:isVideo};
+  root.SQMediaReview={version:'1.8.0',open:open,snapshot:snapshot,signature:signature,matchesAttachments:matchesAttachments,mediaList:mediaList,isVideo:isVideo};
 })(window);

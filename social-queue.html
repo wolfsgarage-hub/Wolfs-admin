@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="wg-version" content="1.7.0">
+<meta name="wg-version" content="1.8.0">
 <meta name="robots" content="noindex,nofollow">
-<title>WG Social Queue v1.7.0</title>
+<title>WG Social Queue v1.8.0</title>
 <script src="scripts/queue-launcher-pair.js?v=1.0.0"></script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;600&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -111,12 +111,13 @@ td input[type=checkbox]{accent-color:var(--red)}
 .dropend.over{border-color:var(--copper);color:var(--copper)}
 footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;padding:18px 10px 8px}
 </style>
+<script src="scripts/social-media-policy-v1.js?v=1.0.0"></script>
 <script id="sq-logic">
 (function (window) {
   'use strict';
   // Pure logic only. No document, no fetch, no localStorage in this block: it is extracted by
   // scripts/test-social-queue.mjs and run under node:test against a bare window object.
-  var SQ_VERSION = '1.7.0';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
+  var SQ_VERSION = '1.8.0';   // the contract's version constant; <meta name="wg-version"> and <title> carry the same string
   var SQ = {};
   SQ.VERSION = SQ_VERSION;
   SQ.BUCKET_URL = 'https://pcqoivjzcokgdtlvoona.supabase.co/storage/v1/object/public/social-media/';
@@ -307,18 +308,23 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if (h.location_id && !out.location_id) { out.location_id = h.location_id; }
     return out;
   };
-  // Story toggle "restore": the stash from this page session, else the render convention.
-  // If plan B renders the Story under a different path, this is the one place to change.
-  // Returns null for a post with no stash and no slides: the builder renders story.jpg for every
-  // post it builds, so a slide-less post never had one and a restore would point the cloud at a
-  // path that does not exist in the bucket.
+  // Restore only an explicitly removed, still-current, distinct attachment.
+  // The old story.jpg convention was a crop of feed photo 1, never another photo.
   SQ.storyRestore = function (post, stash) {
     var entry=stash && stash[post.id], revision=post.attachment_edit_revision||0;
-    if(entry && entry.afterRevision===revision) return entry.asset;
-    if(revision>0) return null;
-    if(entry && entry.path) return entry;
-    if (!(post.media || []).length) { return null; }
-    return { path: 'posts/' + post.id + '/story.jpg', w: 1080, h: 1920 };
+    if(!entry || entry.afterRevision!==revision || !entry.asset || !window.SQMediaPolicy) return null;
+    var candidate=Object.assign({},post,{story_media:entry.asset});
+    return window.SQMediaPolicy.inspect(candidate).ok ? entry.asset : null;
+  };
+  SQ.assertUniqueMedia = function (post) {
+    if(!window.SQMediaPolicy) throw Error('Photo checks did not load. Refresh the queue before changing or approving attachments.');
+    return window.SQMediaPolicy.assertUnique(post);
+  };
+  SQ.proposedMedia = function (post, args) {
+    return Object.assign({},post,{
+      media:Array.isArray(args.p_media)?args.p_media:(post.media||[]),
+      story_media:args.p_clear_story?null:(args.p_story || post.story_media || null)
+    });
   };
   // 60 s poll guard (Must fix, whole-branch review): the poll must never wipe what John is doing.
   // Skip the detail repaint while focus is inside it or the selected post is byte-identical to the
@@ -331,10 +337,12 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       detail: !o.focusInside && (o.snap == null || o.snap !== o.lastSnap)
     };
   };
-  SQ.mediaWithSlide = function (media, index, path) {
+  SQ.mediaWithSlide = function (media, index, path, asset) {
     return (media || []).map(function (m, i) {
       if (i !== index) { return m; }
-      var c = {}; Object.keys(m).forEach(function (k) { c[k] = m[k]; });
+      // A replacement is a new source. Never inherit the previous photo's crop,
+      // dimensions, source_id or fingerprint, which would misidentify this file.
+      var c = Object.assign({},asset || {});
       c.path = path; c.edit_tier = 'epic'; c.manual = true;
       return c;
     });
@@ -390,8 +398,8 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
 <script src="scripts/instagram-workflow-v39.js?v=39.2.2"></script>
 <script src="scripts/caption-feedback-v1.js?v=1.3.0"></script>
 <style>#sq-coverage{margin:16px 0;padding:14px;border:1px solid var(--line,#444)}#sq-coverage summary{cursor:pointer;font-weight:700}#sq-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:12px}#sq-days a{display:block;padding:10px;border:1px solid #444;color:#F5F1E8;text-decoration:none;background:#151515}#sq-days b,#sq-days span{display:block}#sq-days span{font-size:11px;margin-top:7px;color:#C8922A}#sq-days .empty-day{opacity:.65}#sq-coverage p{font-size:12px;line-height:1.5}</style>
-<link rel="stylesheet" href="scripts/social-media-review-v1.css?v=1.7.0">
-<script src="scripts/social-media-review-v1.js?v=1.7.1"></script>
+<link rel="stylesheet" href="scripts/social-media-review-v1.css?v=1.8.0">
+<script src="scripts/social-media-review-v1.js?v=1.8.0"></script>
 </head>
 <body>
 <header>
@@ -444,7 +452,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   </div>
 </main>
 <div class="pin"></div>
-<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.7.0</footer>
+<footer>Wolf's Garage LLC · Portland, Oregon · social queue v1.8.0</footer>
 <div id="msg"></div>
 <script id="sq-app">
 (function () {
@@ -964,6 +972,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
   }
   async function reviewApprove(p,d) {
     var tags=reviewValues(d),fresh=await reviewCurrent(p),hold=window.WGIG && window.WGIG.reviewHold(fresh);
+    SQ.assertUniqueMedia(fresh);
     if(hold)throw Error(hold==='past event'?'This event has already passed. Refresh its content before approval.':hold==='future pin'?'Future-date approval is held until cloud scheduling protection is verified.':'Add actual media and a caption before approval.');
     if(fresh.caption_final && (fresh.caption_final!==d.caption || JSON.stringify(fresh.hashtags||[])!==JSON.stringify(tags)))throw Error('Save the caption you are reviewing before approving.');
     if(!fresh.caption_final){
@@ -1037,6 +1046,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     return {post:fresh,message:message};
   }
   async function editMedia(post,args) {
+    SQ.assertUniqueMedia(SQ.proposedMedia(post,args));
     if(post.status!=='pending') {
       if(post.attachment_edit_revision>0) throw Error('Return this post to pending before editing its reviewed media.');
       return rpc('social_post_media',args);
@@ -1261,21 +1271,35 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
     if (!file) { return; }
     if (file.size > 8 * 1024 * 1024) { toast('File over 8 MB - export a smaller JPEG'); return; }
     var reader = new FileReader(), uploadSession = owner;
-    reader.onload = function () {
-      if (owner !== uploadSession) return;
-      var b64 = String(reader.result).split(',')[1] || '';
-      var ext = /png$/i.test(file.type) ? 'png' : 'jpg';
-      var path = 'posts/' + p.id + '/slide-' + (slide + 1) + '-manual-' + window.crypto.randomUUID() + '.' + ext;
-      toast('Uploading slide ' + (slide + 1) + '...');
-      fnCall('upload', { path: path, base64: b64, content_type: file.type || 'image/jpeg' }).then(function (r) {
-        if (!r.data || r.data.demo) { return; }
-        if (!(r.data.ok || r.data.url || r.data.path)) { toast('Upload refused: ' + redact(JSON.stringify(r.data)).slice(0, 120)); return; }
-        var newPath = r.data.path || SQ.pathFromUrl(r.data.url || path);
-        var media = SQ.mediaWithSlide(p.media || [], slide, newPath);
-        // p_story null = "leave" (contract, amended 2026-09-22); the drop-in never touches the Story.
-        return editMedia(p, { p_id: p.id, p_media: media, p_story: null }).then(function () { toast('Slide ' + (slide + 1) + ' replaced'); return loadLine(); });
-      }).catch(function (e) { toast('Drop-in failed: ' + e.message); });
+    reader.onload = async function () {
+      try {
+        currentSession(uploadSession);
+        var dataUrl=String(reader.result), b64=dataUrl.split(',')[1] || '';
+        var bytes=await file.arrayBuffer();
+        var digest=await window.crypto.subtle.digest('SHA-256',bytes);
+        var hash=Array.from(new Uint8Array(digest)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');
+        var picture=new Image();
+        await new Promise(function(resolve,reject){picture.onload=resolve;picture.onerror=function(){reject(Error('This image could not be opened.'));};picture.src=dataUrl;});
+        currentSession(uploadSession);
+        var asset={source_id:'upload:'+hash,source_sha256:hash,sha256:hash,w:picture.naturalWidth,h:picture.naturalHeight,fit:'original'};
+        var ext=/png$/i.test(file.type)?'png':'jpg';
+        var path='posts/'+p.id+'/slide-'+(slide+1)+'-manual-'+hash+'.'+ext;
+        var media=SQ.mediaWithSlide(p.media||[],slide,path,asset);
+        SQ.assertUniqueMedia(Object.assign({},p,{media:media}));
+        toast('Uploading slide '+(slide+1)+'...');
+        var r=await fnCall('upload',{path:path,base64:b64,content_type:file.type||'image/jpeg'});
+        if(!r.data || r.data.demo) return;
+        if(!(r.data.ok || r.data.url || r.data.path))throw Error('Upload refused: '+redact(JSON.stringify(r.data)).slice(0,120));
+        currentSession(uploadSession);
+        var newPath=r.data.path || SQ.pathFromUrl(r.data.url || path);
+        media=SQ.mediaWithSlide(p.media||[],slide,newPath,asset);
+        // p_story null means leave the existing, separately sourced Story alone.
+        await editMedia(p,{p_id:p.id,p_media:media,p_story:null});
+        toast('Slide '+(slide+1)+' replaced');
+        await loadLine();
+      } catch(e) { toast('Drop-in failed: '+e.message); }
     };
+    reader.onerror=function(){toast('Drop-in failed: this file could not be read.');};
     reader.readAsDataURL(file);
   }
   async function saveCaption(p) {
@@ -1384,7 +1408,7 @@ footer{font-family:'Oswald',sans-serif;text-align:center;color:#555;font-size:.7
       if (p.story_media) { story = null; args = { p_id: p.id, p_media: null, p_story: null, p_clear_story: true }; }
       else {
         story = SQ.storyRestore(p, state.storyStash);
-        if (!story) { toast('No Story rendered for this post (no slides). Drop in a slide first.'); return; }
+        if (!story) { toast('No separate Story photo is available. A feed photo cannot be reused in the same post.'); return; }
         args = { p_id: p.id, p_media: null, p_story: story, p_clear_story: false };
       }
       editMedia(p,args).then(function(updated) {
