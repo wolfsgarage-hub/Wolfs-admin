@@ -37,3 +37,29 @@
 #mr-remove,#mr-remove-confirm{color:var(--bone)}
 
 .mr-media-warning{border-left:3px solid var(--red);padding:9px 12px;font-size:.88rem;line-height:1.45;overflow-wrap:anywhere}
+
+/* Order controls share the scrolling copy column, keeping the large photo visible. */
+.mr-order-panel{border-bottom:1px solid var(--red);padding:0 0 12px;margin:0 0 12px}
+.mr-order-panel[hidden]{display:none}
+.mr-order-panel:not([open]){padding-bottom:0}
+.mr-order-panel>summary{min-height:44px;box-sizing:border-box;padding:10px 0;line-height:1.5;cursor:pointer;user-select:none}
+.mr-order-panel>summary::marker{color:var(--red)}
+.mr-order-panel>summary:focus-visible{outline:2px solid var(--bone);outline-offset:2px}
+.mr-order-title{font-family:'Oswald',sans-serif;font-size:.86rem;font-weight:500;letter-spacing:.07em}
+.mr-order-help{font-size:.78rem;margin-left:10px;color:var(--bone-dim)}
+.mr-order-panel .hint{font-size:.8rem;margin:4px 0 8px}
+#mr-order-strip{display:flex;gap:7px;overflow-x:auto;max-width:100%;padding:3px 2px 7px;scroll-padding:4px}
+.mr-order-thumb{flex:0 0 68px;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;min-height:78px;padding:4px;border:1px solid var(--border);background:var(--bg,#0A0A0A);color:var(--bone);cursor:pointer}
+.mr-order-thumb img{display:block;width:58px;height:48px;object-fit:contain}
+.mr-order-thumb span{font-family:'Oswald',sans-serif;font-size:.72rem;line-height:1.2;white-space:nowrap}
+.mr-order-thumb[aria-pressed="true"]{border:2px solid var(--red);padding:3px}
+.mr-order-thumb:focus-visible{outline:2px solid var(--bone);outline-offset:1px}
+.mr-order-thumb:disabled{cursor:not-allowed;opacity:.6}
+.mr-order-actions{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0}
+.mr-order-actions .act{min-height:44px;padding:8px 10px;font-size:.76rem}
+#mr-order-status{font-size:.84rem;line-height:1.4;margin:7px 0;overflow-wrap:anywhere}
+#mr-order-status:empty{display:none}
+#mr-order-close-prompt{border:1px solid var(--red);padding:8px;margin-top:8px;font-size:.85rem;line-height:1.4}
+#mr-order-close-prompt p{margin:0 0 8px}
+@media(max-width:767px){.mr-order-actions .act{font-size:.72rem;padding:7px 9px}.mr-order-thumb{flex-basis:64px}.mr-order-thumb img{width:54px}}
+
